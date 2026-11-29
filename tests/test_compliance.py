@@ -1099,6 +1099,15 @@ class TestFlaskRoutes(unittest.TestCase):
                     self.assertTrue(data3["success"])
                     self.assertEqual(data3["checkout_id"], "ws_CO_12345")
 
+    def test_favicon_route(self):
+        """Verifies /favicon.ico serves the SVG favicon with 200 OK and proper mimetype."""
+        from app import app
+        with app.test_client() as client:
+            resp = client.get("/favicon.ico")
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn("image/svg+xml", resp.content_type)
+            self.assertIn(b"<svg", resp.data)
+
 
 if __name__ == "__main__":
     unittest.main()

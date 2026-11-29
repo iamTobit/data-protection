@@ -12,7 +12,7 @@ from uuid import UUID
 from datetime import datetime
 from typing import Optional
 
-from flask import Flask, render_template, request, jsonify, redirect, url_for, flash, Response
+from flask import Flask, render_template, request, jsonify, redirect, url_for, flash, Response, send_from_directory
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from dotenv import load_dotenv
@@ -908,6 +908,16 @@ def privacy_policy_page():
 def terms_page():
     """Renders the application's Terms of Service."""
     return render_template("terms.html")
+
+
+@app.route("/favicon.ico")
+def favicon():
+    """Serves the SVG favicon to satisfy default browser requests and avoid 404 log noise."""
+    return send_from_directory(
+        os.path.join(app.root_path, "static"),
+        "favicon.svg",
+        mimetype="image/svg+xml"
+    )
 
 
 @app.route("/health")
