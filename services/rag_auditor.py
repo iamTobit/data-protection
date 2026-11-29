@@ -3400,7 +3400,35 @@ def generate_policy_pdf(markdown_or_text: str, entity_name: str, audit_id: str) 
         # 9. Standard body paragraph
         story.append(Paragraph(format_inline_markdown_for_reportlab(line), body_style))
 
-    doc.build(story)
+    # Mandatory Stamped Statutory Disclaimer Callout at end of document
+    story.append(Spacer(1, 14))
+    story.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor("#10b981"), spaceBefore=10, spaceAfter=8))
+    statutory_disclaimer_block = (
+        "<b>Statutory Legal Disclaimer (Advocates Act, Cap 16):</b> This draft policy is an automated, AI-assisted "
+        "compliance readiness template aligned with the Kenya Data Protection Act, 2019 and the Data Protection "
+        "(General) Regulations, 2021. SeraGuard is a software compliance platform—not a law firm—and does not provide "
+        "formal legal representation, legal vetting, or an Advocate-client relationship under the Advocates Act (Cap 16). "
+        "Organizations must review, customize, and adopt all policies with their appointed Data Protection Officer (DPO) "
+        "or a qualified Advocate of the High Court of Kenya prior to formal operational adoption."
+    )
+    story.append(Paragraph(statutory_disclaimer_block, disclaimer_style))
+
+    def _draw_page_footer(canvas, document):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7.5)
+        canvas.setFillColor(colors.HexColor("#6b7280"))
+        canvas.setStrokeColor(colors.HexColor("#e5e7eb"))
+        canvas.setLineWidth(0.5)
+        canvas.line(40, 28, document.pagesize[0] - 40, 28)
+        footer_text = (
+            f"SeraGuard AI Compliance Readiness Template (Ref: {audit_id[:8]}) • "
+            "Kenya Data Protection Act, 2019 • Consult DPO or Advocate before adoption."
+        )
+        canvas.drawString(40, 18, footer_text)
+        canvas.drawRightString(document.pagesize[0] - 40, 18, f"Page {canvas.getPageNumber()}")
+        canvas.restoreState()
+
+    doc.build(story, onFirstPage=_draw_page_footer, onLaterPages=_draw_page_footer)
     pdf_bytes = buffer.getvalue()
     buffer.close()
     return pdf_bytes

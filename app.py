@@ -673,9 +673,11 @@ def download_report_policy(audit_id, file_format):
 
 
 @app.route("/api/pay/<audit_id>", methods=["POST"])
+@app.route("/api/pay/stk-push/<audit_id>", methods=["POST"])
 def initiate_payment_endpoint(audit_id):
     """
     Triggers an M-Pesa STK Push prompt for KES 1,000 to the user's phone.
+    Requires clickwrap acceptance of Terms of Service (accepted_terms: true).
     """
     try:
         report = fetch_audit_report(audit_id)
@@ -686,6 +688,13 @@ def initiate_payment_endpoint(audit_id):
             return jsonify({"success": True, "message": "Report is already unlocked!", "is_paid": True})
 
         data = request.get_json() or request.form
+        accepted_terms = data.get("accepted_terms")
+        if not accepted_terms or str(accepted_terms).lower() not in ("true", "1"):
+            return jsonify({
+                "success": False,
+                "error": "You must review and agree to the Terms of Service and statutory disclaimer before proceeding."
+            }), 400
+
         phone_number = data.get("phone_number", "").strip()
 
         if not phone_number:

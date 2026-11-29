@@ -684,16 +684,29 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
                         You will receive an instant PIN prompt on your phone.</p>
                 </div>
 
+                <!-- Clickwrap Agreement Checkbox -->
+                <div class="mb-4 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                    <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                        <input type="checkbox" id="terms_checkbox" onchange="toggleTermsAgreement()"
+                            class="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer flex-shrink-0">
+                        <span class="text-xs text-slate-700 leading-snug">
+                            I agree to the <a href="/terms" target="_blank"
+                                class="underline font-semibold text-emerald-700 hover:text-emerald-800">Terms of
+                                Service</a> and understand SeraGuard is a software compliance tool, not a law firm.
+                        </span>
+                    </label>
+                </div>
+
                 <div id="payment-error-box"
                     class="hidden p-3 rounded-lg bg-red-50 text-red-700 text-xs mb-4 border border-red-200 flex items-start gap-2">
                     <i data-lucide="alert-circle" class="w-4 h-4 flex-shrink-0 mt-0.5"></i>
                     <span id="payment-error-msg"></span>
                 </div>
 
-                <button onclick="submitMpesaPush()" id="stk-submit-btn"
-                    class="w-full py-3.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
+                <button onclick="submitMpesaPush()" id="stk-submit-btn" disabled
+                    class="w-full py-3.5 px-4 rounded-xl bg-slate-300 text-slate-500 cursor-not-allowed font-bold text-sm shadow-sm transition flex items-center justify-center gap-2">
                     <i data-lucide="send" class="w-4 h-4"></i>
-                    <span>Send M-Pesa STK Push</span>
+                    <span>Pay KES 1,000 via M-Pesa</span>
                 </button>
 
                 <!-- Sandbox Instant Simulation Helper (Only rendered in sandbox mode) -->
@@ -768,14 +781,36 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
         }
     }
 
+    function toggleTermsAgreement() {
+        const chk = document.getElementById("terms_checkbox");
+        const btn = document.getElementById("stk-submit-btn");
+        if (!chk || !btn) return;
+        if (chk.checked) {
+            btn.disabled = false;
+            btn.classList.remove("bg-slate-300", "text-slate-500", "cursor-not-allowed", "shadow-sm");
+            btn.classList.add("bg-emerald-700", "hover:bg-emerald-800", "text-white", "cursor-pointer", "shadow-md");
+        } else {
+            btn.disabled = true;
+            btn.classList.add("bg-slate-300", "text-slate-500", "cursor-not-allowed", "shadow-sm");
+            btn.classList.remove("bg-emerald-700", "hover:bg-emerald-800", "text-white", "cursor-pointer", "shadow-md");
+        }
+    }
+
     // Submit STK Push
     async function submitMpesaPush() {
         const phone = document.getElementById("phone_input").value.trim();
+        const termsChk = document.getElementById("terms_checkbox");
         const errBox = document.getElementById("payment-error-box");
         const errMsg = document.getElementById("payment-error-msg");
         const submitBtn = document.getElementById("stk-submit-btn");
 
         errBox.classList.add("hidden");
+
+        if (!termsChk || !termsChk.checked) {
+            errMsg.innerText = "Please check the box to agree to the Terms of Service before proceeding.";
+            errBox.classList.remove("hidden");
+            return;
+        }
 
         if (!phone) {
             errMsg.innerText = "Please enter your Safaricom phone number.";
@@ -787,10 +822,13 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
         submitBtn.innerHTML = `<span class="animate-spin mr-2">◌</span> Connecting to Daraja...`;
 
         try {
-            const resp = await fetch(`/api/pay/${AUDIT_ID}`, {
+            const resp = await fetch(`/api/pay/stk-push/${AUDIT_ID}`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ phone_number: phone })
+                body: JSON.stringify({
+                    phone_number: phone,
+                    accepted_terms: true
+                })
             });
             const data = await resp.json();
 
@@ -805,13 +843,13 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
                 errMsg.innerText = data.error || "Failed to initiate STK push.";
                 errBox.classList.remove("hidden");
                 submitBtn.disabled = false;
-                submitBtn.innerHTML = `<span>Send M-Pesa STK Push</span>`;
+                submitBtn.innerHTML = `<i data-lucide="send" class="w-4 h-4 mr-1 inline"></i><span>Pay KES 1,000 via M-Pesa</span>`;
             }
         } catch (e) {
             errMsg.innerText = `Network error: ${e.message}`;
             errBox.classList.remove("hidden");
             submitBtn.disabled = false;
-            submitBtn.innerHTML = `<span>Send M-Pesa STK Push</span>`;
+            submitBtn.innerHTML = `<i data-lucide="send" class="w-4 h-4 mr-1 inline"></i><span>Pay KES 1,000 via M-Pesa</span>`;
         }
     }
 

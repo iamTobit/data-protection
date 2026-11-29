@@ -552,6 +552,14 @@ class TestRAGAuditor(unittest.TestCase):
         self.assertIsInstance(pdf_bytes, bytes)
         self.assertGreater(len(pdf_bytes), 1000)
         self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+        
+        # Verify stamped statutory disclaimer is present in the PDF output
+        from pypdf import PdfReader
+        import io
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        full_pdf_text = "".join(page.extract_text() or "" for page in reader.pages)
+        self.assertIn("Advocates Act", full_pdf_text)
+        self.assertIn("Kenya Data Protection Act, 2019", full_pdf_text)
 
     def test_html_table_preservation_in_clean_html_text(self):
         """Verifies HTML table rows with short cells are preserved as pipe-separated text."""
@@ -1045,6 +1053,51 @@ class TestFlaskRoutes(unittest.TestCase):
             call_kwargs = mock_openai_cls.call_args[1]
             self.assertEqual(call_kwargs.get("timeout"), 35.0)
             self.assertEqual(call_kwargs.get("max_retries"), 0)
+
+    def test_payment_endpoint_clickwrap_validation(self):
+        """Ensures payment initiation strictly rejects requests without accepted_terms."""
+        from app import app
+        with app.test_client() as client:
+            with patch("app.fetch_audit_report") as mock_fetch:
+                mock_fetch.return_value = {
+                    "id": "11111111-2222-3333-4444-555555555555",
+                    "is_paid": False
+                }
+                # 1. Missing accepted_terms
+                resp1 = client.post(
+                    "/api/pay/stk-push/11111111-2222-3333-4444-555555555555",
+                    json={"phone_number": "0712345678"}
+                )
+                self.assertEqual(resp1.status_code, 400)
+                data1 = resp1.get_json()
+                self.assertFalse(data1["success"])
+                self.assertIn("Terms of Service", data1["error"])
+
+                # 2. accepted_terms is False
+                resp2 = client.post(
+                    "/api/pay/11111111-2222-3333-4444-555555555555",
+                    json={"phone_number": "0712345678", "accepted_terms": False}
+                )
+                self.assertEqual(resp2.status_code, 400)
+
+                # 3. accepted_terms is True proceeds to Daraja call
+                with patch("app.initiate_stk_push") as mock_stk, \
+                     patch("app.get_db_connection") as mock_db:
+                    mock_stk.return_value = {
+                        "success": True,
+                        "checkout_request_id": "ws_CO_12345",
+                        "customer_message": "Success"
+                    }
+                    mock_conn = MagicMock()
+                    mock_db.return_value.__enter__.return_value = mock_conn
+                    resp3 = client.post(
+                        "/api/pay/stk-push/11111111-2222-3333-4444-555555555555",
+                        json={"phone_number": "0712345678", "accepted_terms": True}
+                    )
+                    self.assertEqual(resp3.status_code, 200)
+                    data3 = resp3.get_json()
+                    self.assertTrue(data3["success"])
+                    self.assertEqual(data3["checkout_id"], "ws_CO_12345")
 
 
 if __name__ == "__main__":
