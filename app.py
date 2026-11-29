@@ -95,6 +95,27 @@ def from_json_filter(val):
         return {}
 
 
+@app.context_processor
+def inject_support_info():
+    """Provides central dynamic support phone configuration to all Jinja templates."""
+    support_phone = os.getenv("SUPPORT_PHONE", "0185376644").strip()
+    digits = re.sub(r'\D', '', support_phone)
+    if digits.startswith("0") and len(digits) == 10:
+        wa_num = "254" + digits[1:]
+        formatted_phone = f"+254 {digits[1:4]} {digits[4:7]} {digits[7:]}"
+    elif digits.startswith("254") and len(digits) == 12:
+        wa_num = digits
+        formatted_phone = f"+254 {digits[3:6]} {digits[6:9]} {digits[9:]}"
+    else:
+        wa_num = "254185376644"
+        formatted_phone = "+254 185 376 644"
+    return {
+        "support_phone_raw": support_phone,
+        "support_phone_formatted": formatted_phone,
+        "support_phone_wa": wa_num,
+    }
+
+
 # -------------------------------------------------------------------------
 # Database Storage & Caching Helpers
 # -------------------------------------------------------------------------

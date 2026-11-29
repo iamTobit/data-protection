@@ -479,9 +479,10 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
                     <span>Unlock Full Report & Policy Draft (KES 1,000 via M-Pesa)</span>
                 </button>
                 <p class="text-[11px] text-slate-500">
-                    Paid via M-Pesa and report didn't unlock? <a href="https://wa.me/254720467087" target="_blank"
-                        class="underline font-bold text-emerald-700">Chat with support on WhatsApp</a> or email <a
-                        href="mailto:support@seraguard.co.ke"
+                    Paid via M-Pesa and report didn't unlock? <a
+                        href="https://wa.me/{{ support_phone_wa }}?text=Hi%20SeraGuard%20Support,%20I%20paid%20via%20M-Pesa%20for%20Audit%20ID%20{{ audit_id }}%20and%20it%20has%20not%20unlocked."
+                        target="_blank" class="underline font-bold text-emerald-700">Chat with support on WhatsApp ({{
+                        support_phone_formatted }})</a> or email <a href="mailto:support@seraguard.co.ke"
                         class="underline font-bold text-emerald-700">support@seraguard.co.ke</a>
                 </p>
             </div>
@@ -619,9 +620,10 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
                     <span>Unlock Policy Draft & Full Report (KES 1,000 via M-Pesa)</span>
                 </button>
                 <p class="text-[11px] text-slate-500">
-                    Paid via M-Pesa and report didn't unlock? <a href="https://wa.me/254720467087" target="_blank"
-                        class="underline font-bold text-emerald-700">Chat with support on WhatsApp</a> or email <a
-                        href="mailto:support@seraguard.co.ke"
+                    Paid via M-Pesa and report didn't unlock? <a
+                        href="https://wa.me/{{ support_phone_wa }}?text=Hi%20SeraGuard%20Support,%20I%20paid%20via%20M-Pesa%20for%20Audit%20ID%20{{ audit_id }}%20and%20it%20has%20not%20unlocked."
+                        target="_blank" class="underline font-bold text-emerald-700">Chat with support on WhatsApp ({{
+                        support_phone_formatted }})</a> or email <a href="mailto:support@seraguard.co.ke"
                         class="underline font-bold text-emerald-700">support@seraguard.co.ke</a>
                 </p>
             </div>
@@ -715,7 +717,7 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
                     </div>
                 </div>
                 <h4 class="font-bold text-slate-900 text-base mb-1">STK Push Sent to Your Phone!</h4>
-                <p class="text-xs text-slate-600 max-w-xs mx-auto mb-4 leading-relaxed">
+                <p id="stk-push-sent-status" class="text-xs text-slate-600 max-w-xs mx-auto mb-4 leading-relaxed">
                     Please check your Safaricom phone and enter your <strong>M-Pesa PIN</strong> to complete payment for
                     <strong>KES 1,000</strong>.
                 </p>
@@ -738,8 +740,10 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
             <!-- Support Note in Modal -->
             <div class="mt-4 pt-3 border-t border-slate-100 text-center text-[11px] text-slate-500">
                 Paid via M-Pesa and report didn't unlock? <br>
-                <a href="https://wa.me/254720467087" target="_blank"
-                    class="font-bold text-emerald-700 hover:underline">WhatsApp Support (+254 720 467 087)</a> &bull;
+                <a id="modal-wa-support-link"
+                    href="https://wa.me/{{ support_phone_wa }}?text=Hi%20SeraGuard%20Support,%20I%20paid%20via%20M-Pesa%20for%20Audit%20ID%20{{ audit_id }}%20and%20it%20has%20not%20unlocked."
+                    target="_blank" class="font-bold text-emerald-700 hover:underline">WhatsApp Support ({{
+                    support_phone_formatted }})</a> &bull;
                 <a href="mailto:support@seraguard.co.ke"
                     class="font-bold text-emerald-700 hover:underline">support@seraguard.co.ke</a>
             </div>
