@@ -196,7 +196,7 @@ class TestRAGAuditor(unittest.TestCase):
         targets = rag.get_candidate_llm_targets()
         self.assertTrue(len(targets) > 0)
         self.assertEqual(targets[0]["provider"], "gemini")
-        self.assertEqual(targets[0]["model"], "gemini-3.5-flash")
+        self.assertEqual(targets[0]["model"], "gemini-3.5-flash-lite")
         self.assertEqual(targets[0]["api_key"], "test-gemini-key")
         self.assertIn("googleapis.com", targets[0]["base_url"])
 
@@ -605,7 +605,7 @@ class TestRAGAuditor(unittest.TestCase):
         # Long multi-page doc (> 9000 chars) -> Gemini is prioritized FIRST due to 1M token context
         long_targets = rag.get_candidate_llm_targets(text_length=15000)
         self.assertEqual(long_targets[0]["provider"], "gemini")
-        self.assertEqual(long_targets[0]["model"], "gemini-3.5-flash")
+        self.assertEqual(long_targets[0]["model"], "gemini-3.5-flash-lite")
 
     def test_clean_html_text_with_trafilatura(self):
         """Verifies clean_html_text strips nav/footer bloat and appends JSON-LD metadata."""
@@ -680,7 +680,7 @@ class TestRAGAuditor(unittest.TestCase):
 
         self.assertTrue(mock_client.chat.completions.create.called)
         call_kwargs = mock_client.chat.completions.create.call_args[1]
-        self.assertEqual(call_kwargs["max_tokens"], 3400)
+        self.assertEqual(call_kwargs["max_tokens"], 8192)
         self.assertEqual(call_kwargs["temperature"], 0.0)
         self.assertEqual(call_kwargs.get("reasoning_effort"), "medium")
 
@@ -723,7 +723,7 @@ class TestRAGAuditor(unittest.TestCase):
 
         call_kwargs = mock_client.chat.completions.create.call_args[1]
         # Should call Gemini first with 8192 max_tokens and JSON mode
-        self.assertEqual(call_kwargs["model"], "gemini-3.5-flash")
+        self.assertEqual(call_kwargs["model"], "gemini-3.5-flash-lite")
         self.assertEqual(call_kwargs["max_tokens"], 8192)
         self.assertEqual(call_kwargs["response_format"], {"type": "json_object"})
         user_msg = next(m["content"] for m in call_kwargs["messages"] if m["role"] == "user")
@@ -750,8 +750,8 @@ class TestRAGAuditor(unittest.TestCase):
             MagicMock(message=MagicMock(content='{"overall_score": 92, "core_criteria": [], "violations": []}'))
         ]
 
-        # Call 1: gemini-3.5-flash -> 503
-        # Call 2: immediately gemini-3.5-flash-lite -> SUCCESS (zero sleep delay!)
+        # Call 1: gemini-3.5-flash-lite -> 503
+        # Call 2: immediately gemini-3.5-flash -> SUCCESS (zero sleep delay!)
         mock_client.chat.completions.create.side_effect = [err_503, mock_success]
         mock_openai_cls.return_value = mock_client
 
@@ -764,15 +764,15 @@ class TestRAGAuditor(unittest.TestCase):
         self.assertEqual(result["overall_score"], 92)
         self.assertEqual(mock_client.chat.completions.create.call_count, 2)
 
-        # Call 1 was gemini-3.5-flash
+        # Call 1 was gemini-3.5-flash-lite
         call1_kwargs = mock_client.chat.completions.create.call_args_list[0][1]
-        self.assertEqual(call1_kwargs["model"], "gemini-3.5-flash")
+        self.assertEqual(call1_kwargs["model"], "gemini-3.5-flash-lite")
         self.assertEqual(call1_kwargs["max_tokens"], 8192)
         self.assertEqual(call1_kwargs["response_format"], {"type": "json_object"})
 
-        # Call 2 was gemini-3.5-flash-lite
+        # Call 2 was gemini-3.5-flash
         call2_kwargs = mock_client.chat.completions.create.call_args_list[1][1]
-        self.assertEqual(call2_kwargs["model"], "gemini-3.5-flash-lite")
+        self.assertEqual(call2_kwargs["model"], "gemini-3.5-flash")
         self.assertEqual(call2_kwargs["max_tokens"], 8192)
         self.assertEqual(call2_kwargs["response_format"], {"type": "json_object"})
 
@@ -859,6 +859,36 @@ class TestSectorProfilingAndDynamicRedraft(unittest.TestCase):
         self.assertNotIn("dispatch rider", draft.lower())
         self.assertNotIn("credit scoring", draft.lower())
 
+    def test_children_and_pediatric_sector_routing(self):
+        """Verifies children, youth, and pediatric keyword routing to education/healthcare with has_minors=True."""
+        from services.rag_auditor import detect_operational_sector, _audit_with_heuristics
+
+        # 1. Watoto Child Care
+        sec_watoto = detect_operational_sector("Watoto Child Care Center", "watotochild.org")
+        self.assertEqual(sec_watoto["sector"], "education")
+        self.assertTrue(sec_watoto["has_minors"])
+
+        # 2. Youth Hub
+        sec_youth = detect_operational_sector("Kenya Youth Empowerment Network", "youthkenya.org")
+        self.assertEqual(sec_youth["sector"], "education")
+        self.assertTrue(sec_youth["has_minors"])
+
+        # 3. Pediatric Clinic
+        sec_pediatric = detect_operational_sector("Little Angels Pediatric Clinic", "angelsclinic.co.ke")
+        self.assertEqual(sec_pediatric["sector"], "healthcare")
+        self.assertTrue(sec_pediatric["has_minors"])
+
+        # 4. Heuristic audit fails Section 33 when child organization lacks verifiable parental consent
+        policy_without_consent = (
+            "Watoto Child Care Center privacy policy. P.O. Box 45000 Nairobi. "
+            "We provide daycare and early education services. Contact us at info@watotochild.org."
+        )
+        audit_res = _audit_with_heuristics(policy_without_consent, [], "Watoto Child Care Center", "watotochild.org", sec_watoto)
+        crit_child = [c for c in audit_res["core_criteria"] if c["key"] == "children_data_protection"][0]
+        self.assertEqual(crit_child["status"], "FAIL")
+        self.assertEqual(crit_child["score"], 0)
+        self.assertTrue(any("Parental Consent" in v["title"] or "Children" in v["title"] for v in audit_res["violations"]))
+
     def test_healthcare_sector_profiling_and_redraft(self):
         """Verifies clinic/hospital detection and Section 44 medical confidentiality in redraft."""
         from services.rag_auditor import detect_operational_sector, generate_static_policy_draft
@@ -882,6 +912,22 @@ class TestSectorProfilingAndDynamicRedraft(unittest.TestCase):
         self.assertNotIn("shopping cart", draft.lower())
         self.assertNotIn("courier", draft.lower())
         self.assertNotIn("credit appraisal", draft.lower())
+
+    def test_equity_afya_healthcare_priority_and_newline_sanitization(self):
+        """Verifies newline sanitization in entity names and healthcare priority over parent brand 'Equity'."""
+        from services.rag_auditor import extract_clean_entity_and_domain, detect_operational_sector
+
+        # 1. Newline stripping from entity extraction
+        raw_with_newlines = "Equity Afya \nLimited"
+        clean_name, domain = extract_clean_entity_and_domain(raw_with_newlines)
+        self.assertEqual(clean_name, "Equity Afya Limited")
+        self.assertNotIn("\n", clean_name)
+
+        # 2. Healthcare priority over generic parent brand 'equity' (which would otherwise score fintech)
+        sec_info = detect_operational_sector("Equity Afya Limited", "equityafya.co.ke", "Equity Afya outpatient medical centre")
+        self.assertEqual(sec_info["sector"], "healthcare")
+        self.assertTrue(sec_info["has_health_data"])
+        self.assertIn("Healthcare", sec_info["sector_label"])
 
     def test_retail_sector_profiling_and_redraft(self):
         """Verifies retail/e-commerce detection and order/courier focus in redraft."""
@@ -997,7 +1043,7 @@ class TestFlaskRoutes(unittest.TestCase):
             self.assertEqual(result["overall_score"], 80)
             self.assertGreaterEqual(call_count, 2)
             call_kwargs = mock_openai_cls.call_args[1]
-            self.assertEqual(call_kwargs.get("timeout"), 15.0)
+            self.assertEqual(call_kwargs.get("timeout"), 35.0)
             self.assertEqual(call_kwargs.get("max_retries"), 0)
 
 

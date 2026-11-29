@@ -98,7 +98,7 @@ class TestLLMGatewayRouting(unittest.TestCase):
         chain = self.gateway.get_candidate_chain(input_length=25000)
         self.assertTrue(len(chain) >= 2)
         self.assertEqual(chain[0]["provider"], "gemini")
-        self.assertEqual(chain[0]["model"], "gemini-3.5-flash")
+        self.assertEqual(chain[0]["model"], "gemini-3.5-flash-lite")
         # Groq appears as secondary fallback
         providers = [t["provider"] for t in chain]
         self.assertIn("groq/openai", providers)
@@ -131,7 +131,7 @@ class TestLLMGatewayExecution(unittest.TestCase):
         )
 
         self.assertEqual(parsed, {"status": "audited", "score": 95})
-        self.assertEqual(model, "gemini-3.5-flash")
+        self.assertEqual(model, "gemini-3.5-flash-lite")
 
         call_kwargs = mock_client.chat.completions.create.call_args[1]
         self.assertEqual(call_kwargs["response_format"], {"type": "json_object"})
@@ -155,6 +155,30 @@ class TestLLMGatewayExecution(unittest.TestCase):
 
         self.assertIn("# Bespoke Privacy Policy", text)
         self.assertTrue(mock_client.chat.completions.create.called)
+
+    def test_dynamic_timeout_calculation(self):
+        """Verifies _calculate_timeout scales based on provider and character length."""
+        # Groq (any length): 15.0s
+        self.assertEqual(self.gateway._calculate_timeout(is_gemini=False, input_len=1000), 15.0)
+        self.assertEqual(self.gateway._calculate_timeout(is_gemini=False, input_len=50000), 15.0)
+
+        # Gemini: small (<9k) -> 25.0s, medium (9k-20k) -> 35.0s, large (>=20k) -> 45.0s
+        self.assertEqual(self.gateway._calculate_timeout(is_gemini=True, input_len=5000), 25.0)
+        self.assertEqual(self.gateway._calculate_timeout(is_gemini=True, input_len=12000), 35.0)
+        self.assertEqual(self.gateway._calculate_timeout(is_gemini=True, input_len=45000), 45.0)
+
+    def test_timeout_exception_fallback_not_generic_exception(self):
+        """Verifies TimeoutException fallback does not mistakenly capture ValueError as a timeout."""
+        from services.llm_gateway import TimeoutException
+        self.assertFalse(issubclass(ValueError, TimeoutException))
+
+    def test_groq_reasoning_models_max_tokens_expanded(self):
+        """Verifies Groq reasoning models allocate 8192 tokens to prevent reasoning truncation."""
+        chain = self.gateway.get_candidate_chain(input_length=1000)
+        groq_targets = [t for t in chain if "groq" in t["provider"]]
+        for t in groq_targets:
+            if "gpt-oss" in t["model"].lower():
+                self.assertEqual(t["max_tokens"], 8192)
 
 
 if __name__ == "__main__":

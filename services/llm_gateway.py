@@ -11,17 +11,21 @@ import json
 import logging
 from typing import Dict, List, Any, Optional, Tuple
 
+class _FallbackTimeoutException(Exception):
+    """Sentinel exception class when optional client libraries are not installed."""
+    pass
+
 try:
     from openai import OpenAI, APITimeoutError
 except ImportError:
     OpenAI = None
-    APITimeoutError = Exception
+    APITimeoutError = _FallbackTimeoutException
 
 try:
     import httpx
     TimeoutException = httpx.TimeoutException
 except ImportError:
-    TimeoutException = Exception
+    TimeoutException = _FallbackTimeoutException
 
 logger = logging.getLogger(__name__)
 
@@ -170,7 +174,7 @@ class LLMGateway:
         if rag_gemini_model is not None:
             primary_gemini_model = rag_gemini_model.strip()
         else:
-            primary_gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip()
+            primary_gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 
         rag_groq_model = getattr(rag_mod, "LLM_MODEL", None) if rag_mod else None
         if rag_groq_model is not None:
@@ -188,19 +192,35 @@ class LLMGateway:
             "groq_model": primary_groq_model,
         }
 
+    def _calculate_timeout(self, is_gemini: bool, input_len: int) -> float:
+        """
+        Calculates dynamic per-request timeout:
+        - Groq (< threshold): fast 15.0s timeout for rapid failover.
+        - Gemini (< 9k chars): 25.0s.
+        - Gemini (9k-20k chars): 35.0s.
+        - Gemini (>= 20k chars, massive 45k+ doc): 45.0s for complete structured JSON generation.
+        """
+        if is_gemini:
+            if input_len >= 20000:
+                return 45.0
+            elif input_len >= 9000:
+                return 35.0
+            return 25.0
+        return 15.0
+
     def get_candidate_chain(self, input_length: int = 0) -> List[Dict[str, Any]]:
         """
         Builds the ordered list of LLM targets for failover execution.
         
         Short/Standard Inputs (input_length <= 9000 chars):
-          1. Groq primary model (default: openai/gpt-oss-120b, max_tokens=3400, reasoning_effort="medium")
-          2. Groq fallback model (openai/gpt-oss-20b, max_tokens=3600, reasoning_effort="low")
-          3. Gemini 3.5 Flash (max_tokens=8192)
-          4. Gemini fallbacks (gemini-3.5-flash-lite, gemini-flash-lite-latest, gemini-3.8-flash)
+          1. Groq primary model (default: openai/gpt-oss-120b, max_tokens=8192, reasoning_effort="medium")
+          2. Groq fallback model (openai/gpt-oss-20b, max_tokens=8192, reasoning_effort="low")
+          3. Gemini primary model (gemini-3.5-flash-lite, max_tokens=8192)
+          4. Gemini fallbacks (gemini-3.5-flash, gemini-flash-lite-latest, gemini-3.8-flash)
         
         Long Documents (input_length > 9000 chars):
-          1. Gemini 3.5 Flash (max_tokens=8192, 1M context window)
-          2. Gemini 3.5 Flash Lite / Latest / 3.8 Flash
+          1. Gemini 3.5 Flash Lite (primary: sub-5-second generation, 1M context window)
+          2. Gemini 3.5 Flash / Flash Lite Latest / 3.8 Flash (fallbacks)
           3. Groq primary model (condensed via condense_head_tail)
           4. Groq fallback model (condensed via condense_head_tail)
         """
@@ -211,7 +231,7 @@ class LLMGateway:
         if cfg["gemini_key"]:
             # Ordered candidate Gemini models
             gm_candidates = [cfg["gemini_model"]]
-            for fb in ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash"]:
+            for fb in ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-flash-lite-latest", "gemini-3.8-flash"]:
                 if fb not in gm_candidates:
                     gm_candidates.append(fb)
 
@@ -232,7 +252,7 @@ class LLMGateway:
                 "model": cfg["groq_model"],
                 "api_key": cfg["groq_key"],
                 "base_url": cfg["groq_base"],
-                "max_tokens": 3400,
+                "max_tokens": 8192 if "gpt-oss" in cfg["groq_model"].lower() else 4096,
                 "reasoning_effort": "medium" if "gpt-oss" in cfg["groq_model"].lower() else None,
                 "is_gemini": False,
             })
@@ -242,7 +262,7 @@ class LLMGateway:
                     "model": "openai/gpt-oss-20b",
                     "api_key": cfg["groq_key"],
                     "base_url": cfg["groq_base"],
-                    "max_tokens": 3600,
+                    "max_tokens": 8192,
                     "reasoning_effort": "low",
                     "is_gemini": False,
                 })
@@ -292,6 +312,7 @@ class LLMGateway:
             model_name = target["model"]
             provider = target["provider"]
             is_gemini = target.get("is_gemini", False)
+            timeout_sec = self._calculate_timeout(is_gemini, input_len)
 
             # Format input text according to model capacity
             if document_text:
@@ -314,7 +335,7 @@ class LLMGateway:
                     {"role": "user", "content": prompt_text}
                 ],
                 "temperature": 0.0,
-                "max_tokens": target.get("max_tokens", 8192 if is_gemini else 3400)
+                "max_tokens": target.get("max_tokens", 8192)
             }
             if is_gemini:
                 create_params["response_format"] = {"type": "json_object"}
@@ -330,10 +351,10 @@ class LLMGateway:
                 client = OpenAI(
                     api_key=target["api_key"],
                     base_url=target["base_url"] if target.get("base_url") else None,
-                    timeout=15.0,
+                    timeout=timeout_sec,
                     max_retries=0
                 )
-                response = client.chat.completions.create(timeout=15.0, **create_params)
+                response = client.chat.completions.create(timeout=timeout_sec, **create_params)
                 raw_content = response.choices[0].message.content or ""
                 parsed = safe_extract_json(raw_content)
                 logger.info("LLMGateway: Successfully parsed JSON using model '%s'.", model_name)
@@ -341,8 +362,14 @@ class LLMGateway:
             except (APITimeoutError, TimeoutException) as timeout_err:
                 last_err = timeout_err
                 logger.warning(
-                    "LLMGateway: Model '%s' (%s) timed out after 15s (%s). Failing over immediately...",
-                    model_name, provider, timeout_err
+                    "LLMGateway: Model '%s' (%s) timed out after %.0fs (%s). Failing over immediately...",
+                    model_name, provider, timeout_sec, timeout_err
+                )
+            except (ValueError, json.JSONDecodeError) as parse_err:
+                last_err = parse_err
+                logger.warning(
+                    "LLMGateway: Model '%s' (%s) returned truncated or invalid JSON (%s). Failing over immediately...",
+                    model_name, provider, parse_err
                 )
             except Exception as err:
                 last_err = err
@@ -377,6 +404,7 @@ class LLMGateway:
             model_name = target["model"]
             provider = target["provider"]
             is_gemini = target.get("is_gemini", False)
+            timeout_sec = self._calculate_timeout(is_gemini, input_len)
 
             if document_text:
                 if is_gemini:
@@ -412,10 +440,10 @@ class LLMGateway:
                 client = OpenAI(
                     api_key=target["api_key"],
                     base_url=target["base_url"] if target.get("base_url") else None,
-                    timeout=15.0,
+                    timeout=timeout_sec,
                     max_retries=0
                 )
-                response = client.chat.completions.create(timeout=15.0, **create_params)
+                response = client.chat.completions.create(timeout=timeout_sec, **create_params)
                 raw_content = response.choices[0].message.content or ""
                 clean_text = raw_content.strip()
                 if clean_text:
@@ -424,8 +452,14 @@ class LLMGateway:
             except (APITimeoutError, TimeoutException) as timeout_err:
                 last_err = timeout_err
                 logger.warning(
-                    "LLMGateway: Model '%s' (%s) timed out after 15s (%s). Failing over immediately...",
-                    model_name, provider, timeout_err
+                    "LLMGateway: Model '%s' (%s) timed out after %.0fs (%s). Failing over immediately...",
+                    model_name, provider, timeout_sec, timeout_err
+                )
+            except (ValueError, json.JSONDecodeError) as parse_err:
+                last_err = parse_err
+                logger.warning(
+                    "LLMGateway: Model '%s' (%s) returned truncated or invalid JSON (%s). Failing over immediately...",
+                    model_name, provider, parse_err
                 )
             except Exception as err:
                 last_err = err

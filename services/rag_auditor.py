@@ -67,7 +67,7 @@ LLM_BASE_URL = normalize_llm_base_url(os.getenv("LLM_BASE_URL", "https://api.gro
 
 # Google Gemini Multi-Provider Configuration (OpenAI-compatible endpoint)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 _raw_gemini_base = os.getenv("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/").strip()
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/" if "googleapis.com" in _raw_gemini_base else (_raw_gemini_base if _raw_gemini_base.endswith("/") else _raw_gemini_base + "/")
 
@@ -292,7 +292,7 @@ def extract_clean_entity_and_domain(raw_name_or_url: str, policy_text: str = "")
     Returns:
         Tuple[clean_entity_name, clean_domain]
     """
-    raw_str = (raw_name_or_url or "").strip()
+    raw_str = re.sub(r'\s+', ' ', (raw_name_or_url or "")).strip()
 
     # 1. Identify URL/domain if present in raw string
     domain_from_url = ""
@@ -396,7 +396,7 @@ def extract_clean_entity_and_domain(raw_name_or_url: str, policy_text: str = "")
         for ep in entity_patterns:
             tm = re.search(ep, text_head)
             if tm and tm.group(1).strip() in candidate_name:
-                candidate_name = tm.group(1).strip()
+                candidate_name = re.sub(r'\s+', ' ', tm.group(1)).strip()
                 break
 
     # If candidate_name is empty or generic, check policy_text for explicit entity name
@@ -410,7 +410,7 @@ def extract_clean_entity_and_domain(raw_name_or_url: str, policy_text: str = "")
         for tp in text_patterns:
             tm = re.search(tp, text_head)
             if tm:
-                cand = tm.group(1).strip()
+                cand = re.sub(r'\s+', ' ', tm.group(1)).strip()
                 if cand.lower() not in ["the office", "the data", "data protection", "kenya data protection"]:
                     candidate_name = cand
                     break
@@ -424,7 +424,8 @@ def extract_clean_entity_and_domain(raw_name_or_url: str, policy_text: str = "")
     if not candidate_name:
         candidate_name = "The Organization"
 
-    candidate_name = re.sub(r'[|/\\]', '', candidate_name).strip()
+    candidate_name = re.sub(r'[|/\\]', '', candidate_name)
+    candidate_name = re.sub(r'\s+', ' ', candidate_name).strip()
 
     # 3. Determine domain: EXACT match if URL was provided
     domain = domain_from_url
@@ -563,13 +564,14 @@ def detect_operational_sector(
                 "school", "academy", "high school", "highschool", "secondary", "primary school",
                 "kindergarten", "nursery", "college", "university", "edtech", "polytechnic",
                 "institute of", "campus", "curriculum", "alumni", "strathmore", "riara",
-                "brookhouse", "peweni", "makini", "braeburn", "rusinga", "stem", "shule"
+                "brookhouse", "peweni", "makini", "braeburn", "rusinga", "stem", "shule",
+                "children", "child", "youth", "kids", "daycare", "childcare", "preschool", "watoto"
             ],
             "text_keywords": [
                 "learner", "learners", "student", "students", "pupil", "pupils", "admission",
                 "admissions", "tuition", "academic", "transcripts", "grades", "parent", "parents",
                 "guardian", "parental consent", "knec", "kuccps", "semester", "faculty", "lecturer",
-                "headteacher", "principal", "basic education act"
+                "headteacher", "principal", "basic education act", "child", "children", "minor", "minors", "youth"
             ]
         },
         "healthcare": {
@@ -577,7 +579,9 @@ def detect_operational_sector(
                 "hospital", "clinic", "pharmacy", "medical", "healthcare", "health centre",
                 "dispensary", "diagnostic", "radiology", "doctor", "physician", "dental",
                 "dentist", "optician", "ambulance", "aar", "aga khan", "mp shah", "mater",
-                "knh", "outpatient", "inpatient", "medicare", "dawa", "chemist", "pharma"
+                "knh", "outpatient", "inpatient", "medicare", "dawa", "chemist", "pharma",
+                "pediatric", "paediatric", "children's hospital", "child health",
+                "afya", "clinical", "patient"
             ],
             "text_keywords": [
                 "patient", "patients", "medical history", "diagnosis", "clinical", "treatment",
@@ -633,6 +637,22 @@ def detect_operational_sector(
             max_score = sc
             top_sector = sec
 
+    # Priority override for Healthcare Subsidiaries (e.g. Equity Afya vs Equity Bank)
+    healthcare_priority_kws = ["afya", "clinic", "hospital", "medical", "pharmacy", "patient", "clinical"]
+    has_healthcare_name_or_domain = any(kw in combined_meta for kw in healthcare_priority_kws)
+    if has_healthcare_name_or_domain:
+        top_sector = "healthcare"
+
+    # Special routing for Children, Youth & Pediatric organizations
+    has_child_keywords = any(
+        kw in combined_meta
+        for kw in ["children", "child", "youth", "pediatric", "paediatric", "kids", "daycare", "childcare", "watoto"]
+    )
+    if any(p in combined_meta for p in ["pediatric", "paediatric"]) or has_healthcare_name_or_domain:
+        top_sector = "healthcare"
+    elif has_child_keywords and top_sector in ("general", ""):
+        top_sector = "education"
+
     # Additional contextual flags
     is_law_firm = (
         any(k in combined_meta for k in ["advocate", "advocates", "law firm", "legal", "chambers", "attorney", "solicitor", "llp"]) or
@@ -640,11 +660,13 @@ def detect_operational_sector(
     )
     has_minors = (
         top_sector == "education" or
+        has_child_keywords or
         any(k in sample_text for k in ["pupil", "pupils", "minor", "minors", "child", "children", "under 18", "primary school", "secondary school", "kindergarten"])
     )
     has_health_data = (
         top_sector == "healthcare" or
-        any(k in sample_text for k in ["patient", "patients", "medical history", "clinical", "diagnosis", "health data"])
+        has_healthcare_name_or_domain or
+        any(k in sample_text for k in ["patient", "patients", "medical history", "clinical", "diagnosis", "health data", "afya"])
     )
     has_credit_scoring = (
         top_sector == "fintech" or
@@ -664,7 +686,7 @@ def detect_operational_sector(
     }
 
     labels = {
-        "education": "Education (School / University / EdTech)",
+        "education": "Education & Child / Youth Services (Section 33 Focus)",
         "healthcare": "Healthcare (Hospital / Clinic / Pharmacy)",
         "retail": "Retail & E-Commerce",
         "fintech": "Fintech / SACCO / Digital Lending",
@@ -1631,6 +1653,8 @@ Perform the objective Kenyan ODPC statutory compliance audit now. For EVERY core
         user_content=user_prompt_template,
         document_text=document_text
     )
+    result["model_used"] = model_name
+    result["provider_used"] = "gemini" if "gemini" in model_name.lower() else "groq"
 
     # Template placeholder check (Sections 25 & 29 Transparency Breach)
     placeholder_pattern = r'\[(?:insert\b|insert\s+|email\s+address|company\s+name|phone\s+number|physical\s+address|street\s+address|website\s+url|your\s+company|your\s+name|dpo\s+name|contact\s+details|date)[^\]]*\]'
@@ -2865,18 +2889,19 @@ def _audit_with_heuristics(
     has_children_rule = any(term in text_lower for term in ["child", "children", "minor", "parental consent", "guardian consent", "18 years", "parent", "guardian"]) and any(
         term in text_lower for term in ["consent of the parent", "parent or legal guardian", "parental", "guardian", "not knowingly collect", "18 years and above", "under 18"]
     )
-    if sec_type == "education" and not has_children_rule:
+    has_minors_scope = (sec_type == "education" or sector_info.get("has_minors", False))
+    if has_minors_scope and not has_children_rule:
         violations.append({
             "id": vid,
             "title": "Absence of Verifiable Parental Consent Safeguards for Minors",
             "severity": "Critical",
             "citation": "Kenya Data Protection Act, 2019, Section 33",
             "explanation": (
-                "Section 33 strictly prohibits processing personal data relating to a child (under 18 years) unless prior consent is obtained "
-                "from the child's parent or legal guardian. Educational institutions must maintain explicit verifiable parental consent safeguards."
+                f"Section 33 strictly prohibits processing personal data relating to a child (under 18 years) unless prior consent is obtained "
+                f"from the child's parent or legal guardian. Organizations dealing with children, youth, or students ({sector_label}) must maintain explicit verifiable parental consent safeguards."
             ),
             "recommended_fix": (
-                "Incorporate an explicit Section 33 Child Data Protection provision mandating verified parental or legal guardian consent for all student enrollment and record processing."
+                "Incorporate an explicit Section 33 Child Data Protection provision mandating verified parental or legal guardian consent for all enrollment, onboarding, and minor record processing."
             )
         })
         vid += 1
@@ -2961,10 +2986,10 @@ def _audit_with_heuristics(
         children_status = "PASS"
         children_score = 10
         children_finding = "Age restriction and verified parental consent provisions included."
-    elif sec_type == "education":
+    elif has_minors_scope:
         children_status = "FAIL"
         children_score = 0
-        children_finding = "Educational institution lacks explicit Section 33 verifiable parental consent terms."
+        children_finding = f"Organization processing children/youth data ({sector_label}) lacks explicit Section 33 verifiable parental consent terms."
     elif sec_type in ("retail", "fintech", "general") and ("18" in text_lower or "minor" in text_lower):
         children_status = "PASS"
         children_score = 10
@@ -3406,6 +3431,7 @@ def run_compliance_audit(document_text: str, target_url_or_name: Optional[str] =
 
     # Clean entity name and domain extraction
     clean_entity, clean_domain = extract_clean_entity_and_domain(target_url_or_name or "", clean_text)
+    clean_entity = re.sub(r'\s+', ' ', clean_entity).strip()
 
     # Context-Aware Sector Profiling
     sector_info = detect_operational_sector(clean_entity, clean_domain, clean_text, target_url_or_name or "")
@@ -3419,7 +3445,9 @@ def run_compliance_audit(document_text: str, target_url_or_name: Optional[str] =
     if get_candidate_llm_targets() and LLM_PROVIDER in ["openai", "openai_compatible", "gemini", "google"]:
         try:
             full_report = _audit_with_llm(clean_text, legal_chunks, clean_entity, clean_domain, sector_info)
-            logger.info("Successfully completed statutory compliance audit with LLM provider '%s'.", LLM_PROVIDER)
+            actual_provider = full_report.get("provider_used") or ("gemini" if "gemini" in str(full_report.get("model_used", "")).lower() else "groq")
+            actual_model = full_report.get("model_used", "unknown")
+            logger.info("Successfully completed statutory compliance audit with LLM provider '%s' (model: '%s').", actual_provider, actual_model)
         except Exception as llm_err:
             logger.exception("LLM evaluation failed (%s). Falling back to statutory heuristics.", llm_err)
 
