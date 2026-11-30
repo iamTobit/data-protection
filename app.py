@@ -119,6 +119,26 @@ def inject_support_info():
     }
 
 
+def is_simulation_allowed() -> bool:
+    """
+    Simulation is enabled in:
+    1. Pure M-Pesa sandbox mode (MPESA_ENV == 'sandbox').
+    2. Local development/debug mode (FLASK_ENV == 'development' or FLASK_DEBUG == '1' or app.debug),
+       as long as the application is not deployed in production on Railway.
+    """
+    mpesa_env = (os.getenv("MPESA_ENV") or os.getenv("MPESA_ENVIRONMENT") or "production").strip().lower()
+    if mpesa_env == "sandbox":
+        return True
+
+    is_dev = (
+        os.getenv("FLASK_ENV", "").lower() == "development"
+        or os.getenv("FLASK_DEBUG", "").lower() in ("1", "true")
+        or bool(app.debug)
+    )
+    is_railway_prod = bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_STATIC_URL"))
+    return is_dev and not is_railway_prod
+
+
 # -------------------------------------------------------------------------
 # Database Storage & Caching Helpers
 # -------------------------------------------------------------------------
@@ -602,7 +622,7 @@ def view_report(audit_id):
             compliant_rewrite_html=compliant_rewrite_html,
             report_price=REPORT_PRICE,
             mpesa_env=mpesa_env,
-            show_sandbox=(os.getenv("MPESA_ENV", "production").lower() == "sandbox")
+            show_sandbox=is_simulation_allowed()
         )
     except Exception as e:
         logger.exception("Error rendering report %s: %s", audit_id, e)
@@ -863,8 +883,8 @@ def simulate_sandbox_payment(audit_id):
     for testing the unlock flow locally without live Safaricom credentials.
     Strictly blocked with 403 Forbidden in production environments.
     """
-    if os.getenv("MPESA_ENV", "production").lower() != "sandbox":
-        return jsonify({"error": "Disabled in production"}), 403
+    if not is_simulation_allowed():
+        return jsonify({"error": "Payment simulation is disabled in production. Please complete payment via Lipa Na M-Pesa Online."}), 403
 
     try:
         report = fetch_audit_report(audit_id)
