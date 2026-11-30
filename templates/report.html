@@ -332,7 +332,7 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
             <button onclick="openMpesaModal()"
                 class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-sm hover:shadow transition flex items-center gap-1.5">
                 <i data-lucide="unlock" class="w-3.5 h-3.5 text-emerald-300"></i>
-                <span>Unlock All (KES 1,000)</span>
+                <span>Unlock All (KES {{ report_price_formatted }})</span>
             </button>
             {% endif %}
         </div>
@@ -476,7 +476,7 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
                 <button onclick="openMpesaModal()"
                     class="py-3.5 px-6 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm shadow-lg hover:shadow-xl transition flex items-center gap-2 group mb-3">
                     <i data-lucide="smartphone" class="w-5 h-5 text-emerald-300 group-hover:scale-110 transition"></i>
-                    <span>Unlock Full Report & Policy Draft (KES 1,000 via M-Pesa)</span>
+                    <span>Unlock Full Report & Policy Draft (KES {{ report_price_formatted }} via M-Pesa)</span>
                 </button>
                 <p class="text-[11px] text-slate-500">
                     Paid via M-Pesa and report didn't unlock? <a
@@ -617,7 +617,7 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
                 <button onclick="openMpesaModal()"
                     class="py-4 px-8 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm shadow-xl hover:shadow-2xl transition flex items-center gap-2 group mb-3">
                     <i data-lucide="lock-open" class="w-5 h-5 text-emerald-300 group-hover:rotate-12 transition"></i>
-                    <span>Unlock Policy Draft & Full Report (KES 1,000 via M-Pesa)</span>
+                    <span>Unlock Policy Draft & Full Report (KES {{ report_price_formatted }} via M-Pesa)</span>
                 </button>
                 <p class="text-[11px] text-slate-500">
                     Paid via M-Pesa and report didn't unlock? <a
@@ -661,7 +661,7 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
                     <span class="text-xs font-semibold text-slate-700">One-time Compliance Fee</span>
                 </div>
                 <div class="text-right">
-                    <span class="text-2xl font-black text-slate-900">KES 1,000</span>
+                    <span class="text-2xl font-black text-slate-900">KES {{ report_price_formatted }}</span>
                 </div>
             </div>
 
@@ -706,7 +706,7 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
                 <button onclick="submitMpesaPush()" id="stk-submit-btn" disabled
                     class="w-full py-3.5 px-4 rounded-xl bg-slate-300 text-slate-500 cursor-not-allowed font-bold text-sm shadow-sm transition flex items-center justify-center gap-2">
                     <i data-lucide="send" class="w-4 h-4"></i>
-                    <span>Pay KES 1,000 via M-Pesa</span>
+                    <span>Pay KES {{ report_price_formatted }} via M-Pesa</span>
                 </button>
 
                 <!-- Sandbox Instant Simulation Helper (Only rendered in sandbox mode) -->
@@ -732,7 +732,7 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
                 <h4 class="font-bold text-slate-900 text-base mb-1">STK Push Sent to Your Phone!</h4>
                 <p id="stk-push-sent-status" class="text-xs text-slate-600 max-w-xs mx-auto mb-4 leading-relaxed">
                     Please check your Safaricom phone and enter your <strong>M-Pesa PIN</strong> to complete payment for
-                    <strong>KES 1,000</strong>.
+                    <strong>KES {{ report_price_formatted }}</strong>.
                 </p>
                 <div
                     class="inline-flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 px-3 py-1.5 rounded-full border border-emerald-200 font-medium">
@@ -843,13 +843,13 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
                 errMsg.innerText = data.error || "Failed to initiate STK push.";
                 errBox.classList.remove("hidden");
                 submitBtn.disabled = false;
-                submitBtn.innerHTML = `<i data-lucide="send" class="w-4 h-4 mr-1 inline"></i><span>Pay KES 1,000 via M-Pesa</span>`;
+                submitBtn.innerHTML = `<i data-lucide="send" class="w-4 h-4 mr-1 inline"></i><span>Pay KES {{ report_price_formatted }} via M-Pesa</span>`;
             }
         } catch (e) {
             errMsg.innerText = `Network error: ${e.message}`;
             errBox.classList.remove("hidden");
             submitBtn.disabled = false;
-            submitBtn.innerHTML = `<i data-lucide="send" class="w-4 h-4 mr-1 inline"></i><span>Pay KES 1,000 via M-Pesa</span>`;
+            submitBtn.innerHTML = `<i data-lucide="send" class="w-4 h-4 mr-1 inline"></i><span>Pay KES {{ report_price_formatted }} via M-Pesa</span>`;
         }
     }
 

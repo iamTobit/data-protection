@@ -58,7 +58,7 @@ if not configured_secret or configured_secret.startswith("odpc-compliance-secret
         )
     configured_secret = configured_secret or os.urandom(32).hex()
 app.secret_key = configured_secret
-REPORT_PRICE = int(os.getenv("REPORT_UNLOCK_PRICE_KES", "1000"))
+REPORT_PRICE = int(os.getenv("REPORT_UNLOCK_PRICE_KES", "1"))
 
 # Enforce safe maximum upload size (5 MB) & restrict extensions (.pdf, .docx, .txt)
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
@@ -109,10 +109,13 @@ def inject_support_info():
     else:
         wa_num = "254185376644"
         formatted_phone = "+254 185 376 644"
+    current_price = int(os.getenv("REPORT_UNLOCK_PRICE_KES", str(REPORT_PRICE)))
     return {
         "support_phone_raw": support_phone,
         "support_phone_formatted": formatted_phone,
         "support_phone_wa": wa_num,
+        "report_price": current_price,
+        "report_price_formatted": f"{current_price:,}",
     }
 
 
@@ -701,10 +704,11 @@ def initiate_payment_endpoint(audit_id):
             return jsonify({"success": False, "error": "Phone number is required."}), 400
 
         # Initiate Daraja STK Push
+        charge_amount = int(os.getenv("REPORT_UNLOCK_PRICE_KES", str(REPORT_PRICE)))
         account_ref = f"ODPC-{audit_id[:8]}"
         stk_result = initiate_stk_push(
             phone_number=phone_number,
-            amount=REPORT_PRICE,
+            amount=charge_amount,
             account_ref=account_ref,
             audit_id=audit_id
         )
