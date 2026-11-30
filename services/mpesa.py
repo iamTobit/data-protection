@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 SANDBOX_BASE_URL = "https://sandbox.safaricom.co.ke"
 PRODUCTION_BASE_URL = "https://api.safaricom.co.ke"
 
-# Configuration
+# Backward compatibility module defaults
 MPESA_ENV = os.getenv("MPESA_ENVIRONMENT", "sandbox").strip().lower()
 CONSUMER_KEY = os.getenv("MPESA_CONSUMER_KEY", "").strip()
 CONSUMER_SECRET = os.getenv("MPESA_CONSUMER_SECRET", "").strip()
@@ -30,7 +30,46 @@ PASSKEY = os.getenv(
     "bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919"  # Default sandbox passkey
 ).strip()
 SHORTCODE = os.getenv("MPESA_SHORTCODE", "174379").strip()
-REPORT_PRICE = int(os.getenv("REPORT_UNLOCK_PRICE_KES", "1000"))
+REPORT_PRICE = int(os.getenv("REPORT_UNLOCK_PRICE_KES", "1"))
+
+
+def get_mpesa_config() -> Dict[str, Any]:
+    """
+    Dynamically loads M-Pesa Daraja configuration parameters from the environment.
+    Supports both Paybill (CustomerPayBillOnline) and Buy Goods Till (CustomerBuyGoodsOnline).
+    Prevents stale cached module variables when .env or runtime variables change.
+    """
+    env = (os.getenv("MPESA_ENVIRONMENT") or os.getenv("MPESA_ENV", "sandbox")).strip().lower()
+    consumer_key = os.getenv("MPESA_CONSUMER_KEY", "").strip()
+    consumer_secret = os.getenv("MPESA_CONSUMER_SECRET", "").strip()
+    passkey = os.getenv(
+        "MPESA_PASSKEY",
+        "bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919"
+    ).strip()
+    
+    # Store Number (Head Office / Store ID) and Till Number (Agent)
+    store_number = (os.getenv("MPESA_STORE_NUMBER") or os.getenv("MPESA_SHORTCODE", "174379")).strip()
+    till_number = (os.getenv("MPESA_TILL_NUMBER") or "").strip()
+    
+    # Auto-detect or use explicit transaction type
+    tx_type = os.getenv("MPESA_TRANSACTION_TYPE", "").strip()
+    if not tx_type:
+        tx_type = "CustomerBuyGoodsOnline" if (till_number and till_number != store_number) else "CustomerPayBillOnline"
+        
+    party_b = till_number if (tx_type == "CustomerBuyGoodsOnline" and till_number) else store_number
+
+    return {
+        "env": env,
+        "is_production": (env == "production"),
+        "base_url": PRODUCTION_BASE_URL if env == "production" else SANDBOX_BASE_URL,
+        "consumer_key": consumer_key,
+        "consumer_secret": consumer_secret,
+        "passkey": passkey,
+        "store_number": store_number,
+        "till_number": till_number or store_number,
+        "party_b": party_b,
+        "transaction_type": tx_type
+    }
 
 
 def get_callback_url() -> str:
@@ -58,7 +97,7 @@ _TOKEN_CACHE: Tuple[Optional[str], float] = (None, 0.0)
 
 def get_base_url() -> str:
     """Returns the base Daraja URL based on MPESA_ENVIRONMENT."""
-    return PRODUCTION_BASE_URL if MPESA_ENV == "production" else SANDBOX_BASE_URL
+    return get_mpesa_config()["base_url"]
 
 
 def format_phone_number(phone: str) -> str:
@@ -101,15 +140,19 @@ def generate_daraja_token() -> str:
     if cached_token and now < (expiry - 60):
         return cached_token
 
-    if not CONSUMER_KEY or not CONSUMER_SECRET:
+    cfg = get_mpesa_config()
+    consumer_key = cfg["consumer_key"]
+    consumer_secret = cfg["consumer_secret"]
+
+    if not consumer_key or not consumer_secret:
         logger.warning("MPESA_CONSUMER_KEY or MPESA_CONSUMER_SECRET is not configured.")
         raise ValueError(
             "M-Pesa credentials not configured. Please set MPESA_CONSUMER_KEY and "
             "MPESA_CONSUMER_SECRET in your .env file."
         )
 
-    auth_url = f"{get_base_url()}/oauth/v1/generate?grant_type=client_credentials"
-    auth_bytes = f"{CONSUMER_KEY}:{CONSUMER_SECRET}".encode("utf-8")
+    auth_url = f"{cfg['base_url']}/oauth/v1/generate?grant_type=client_credentials"
+    auth_bytes = f"{consumer_key}:{consumer_secret}".encode("utf-8")
     auth_header = base64.b64encode(auth_bytes).decode("utf-8")
 
     headers = {
@@ -171,8 +214,12 @@ def initiate_stk_push(
             "customer_message": str(ve)
         }
 
+    cfg = get_mpesa_config()
+    consumer_key = cfg["consumer_key"]
+    consumer_secret = cfg["consumer_secret"]
+
     # If credentials are explicitly missing in development, provide a graceful simulation response
-    if not CONSUMER_KEY or not CONSUMER_SECRET:
+    if not consumer_key or not consumer_secret:
         mock_checkout_id = f"ws_CO_{datetime.now().strftime('%d%m%Y%H%M%S')}_{audit_id[:8] if audit_id else 'DEMO'}"
         logger.warning(
             "Daraja credentials not configured. Initiating simulated sandbox STK push: %s",
@@ -193,9 +240,13 @@ def initiate_stk_push(
     try:
         access_token = generate_daraja_token()
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-        password = generate_stk_password(SHORTCODE, PASSKEY, timestamp)
+        store_number = cfg["store_number"]
+        party_b = cfg["party_b"]
+        passkey = cfg["passkey"]
+        tx_type = cfg["transaction_type"]
+        password = generate_stk_password(store_number, passkey, timestamp)
 
-        stk_endpoint = f"{get_base_url()}/mpesa/stkpush/v1/processrequest"
+        stk_endpoint = f"{cfg['base_url']}/mpesa/stkpush/v1/processrequest"
         
         headers = {
             "Authorization": f"Bearer {access_token}",
@@ -213,13 +264,13 @@ def initiate_stk_push(
             )
 
         payload = {
-            "BusinessShortCode": SHORTCODE,
+            "BusinessShortCode": store_number,
             "Password": password,
             "Timestamp": timestamp,
-            "TransactionType": "CustomerPayBillOnline",
+            "TransactionType": tx_type,
             "Amount": int(amount),
             "PartyA": formatted_phone,
-            "PartyB": SHORTCODE,
+            "PartyB": party_b,
             "PhoneNumber": formatted_phone,
             "CallBackURL": callback_url or "https://seraguard.co.ke/api/mpesa/callback",
             "AccountReference": short_ref,
@@ -329,7 +380,11 @@ def query_stk_status(checkout_request_id: str) -> Dict[str, Any]:
     Returns:
         Dict containing success, result_code, result_desc.
     """
-    if not CONSUMER_KEY or not CONSUMER_SECRET:
+    cfg = get_mpesa_config()
+    consumer_key = cfg["consumer_key"]
+    consumer_secret = cfg["consumer_secret"]
+
+    if not consumer_key or not consumer_secret:
         # Development / sandbox mock mode: return success if mock checkout ID
         if checkout_request_id and "ws_CO_" in checkout_request_id:
             return {"success": True, "result_code": 0, "result_desc": "Mock verified in dev/sandbox mode."}
@@ -338,15 +393,16 @@ def query_stk_status(checkout_request_id: str) -> Dict[str, Any]:
     try:
         access_token = generate_daraja_token()
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-        password = generate_stk_password(SHORTCODE, PASSKEY, timestamp)
+        store_number = cfg["store_number"]
+        password = generate_stk_password(store_number, cfg["passkey"], timestamp)
 
-        query_endpoint = f"{get_base_url()}/mpesa/stkpushquery/v1/query"
+        query_endpoint = f"{cfg['base_url']}/mpesa/stkpushquery/v1/query"
         headers = {
             "Authorization": f"Bearer {access_token}",
             "Content-Type": "application/json"
         }
         payload = {
-            "BusinessShortCode": SHORTCODE,
+            "BusinessShortCode": store_number,
             "Password": password,
             "Timestamp": timestamp,
             "CheckoutRequestID": checkout_request_id
