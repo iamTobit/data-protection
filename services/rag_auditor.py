@@ -190,8 +190,58 @@ def decode_cloudflare_email(cfemail: str) -> str:
 
 PRIVACY_KEYWORDS = [
     "privacy", "privacy policy", "data protection", "data privacy",
-    "privacy notice", "terms and privacy", "legal/privacy", "privacy-policy"
+    "privacy notice", "terms and privacy", "legal/privacy", "privacy-policy",
+    "data privacy statement", "data-privacy-statement", "data-privacy-statements"
 ]
+
+GENERIC_HEADING_TOKENS = {
+    "legal", "terms", "conditions", "condition", "service", "services", "use",
+    "privacy", "data", "protection", "policy", "policies", "notice", "notices",
+    "statement", "statements", "cookie", "cookies", "compliance", "center", "centre",
+    "hub", "info", "information", "disclaimer", "general", "home", "welcome",
+    "official", "site", "website", "about", "us", "contact", "dpa", "odpc", "gdpr",
+    "regulatory", "governance", "security", "document", "submitted", "uploaded",
+    "unknown", "organization", "organisation", "kenya", "act", "and", "of", "the",
+    "for", "in", "to", "a", "an", "our", "your"
+}
+
+
+def _is_generic_page_heading(text: str) -> bool:
+    """
+    Returns True if a title/heading segment is purely generic navigation or legal/policy
+    boilerplate (e.g., 'Legal', 'Terms, Privacy & Data Protection', 'Privacy Policy',
+    'Kenya Data Protection Act 2019'), while preserving real brand names like
+    'SOKONI MARKETPLACE' or 'Bowmans Legal'.
+    """
+    cleaned = (text or "").replace("\x00", "").strip()
+    if not cleaned:
+        return True
+    tokens = [t for t in re.findall(r"[a-zA-Z]+", cleaned.lower()) if t]
+    if not tokens:
+        return True
+    return all(t in GENERIC_HEADING_TOKENS for t in tokens)
+
+
+def _extract_brand_title(soup: BeautifulSoup, fallback: str = "") -> str:
+    """
+    Extracts a clean organization/brand name from og:site_name or <title>,
+    skipping generic legal/policy/navigation headings.
+    """
+    og_tag = soup.find("meta", property="og:site_name") or soup.find("meta", attrs={"name": "og:site_name"})
+    if og_tag and og_tag.get("content"):
+        og_val = og_tag["content"].replace("\x00", "").strip()
+        if og_val and not _is_generic_page_heading(og_val):
+            return og_val
+
+    raw_title = soup.title.string.replace("\x00", "").strip() if soup.title and soup.title.string else ""
+    if raw_title:
+        for part in re.split(r'\s*[|\-–—:]\s*', raw_title):
+            p_clean = part.strip()
+            if len(p_clean) > 1 and not _is_generic_page_heading(p_clean):
+                return p_clean
+
+    fb = (fallback or "").replace("\x00", "").strip()
+    return fb if fb and not _is_generic_page_heading(fb) else ""
 
 
 def is_safe_public_url(url: str) -> bool:
@@ -336,11 +386,13 @@ def extract_clean_entity_and_domain(raw_name_or_url: str, policy_text: str = "")
 
     # Remove boilerplate phrases
     boilerplate_phrases = [
-        r'\bdata\s+privacy\s+statement\b',
-        r'\bprivacy\s+statement\b',
+        r'\bdata\s+privacy\s+statements?\b',
+        r'\bprivacy\s+statements?\b',
         r'\bprivacy\s+policy\b',
         r'\bdata\s+protection\s+policy\b',
+        r'\bdata\s+protection\s+notices?\b',
         r'\bprivacy\s+notice\b',
+        r'\blegal\s+(?:notice|notices|information|center|centre|hub|statements?)\b',
         r'\bterms\s+and\s+conditions\b',
         r'\bterms\s+of\s+service\b',
         r'\bcookie\s+policy\b',
@@ -352,14 +404,9 @@ def extract_clean_entity_and_domain(raw_name_or_url: str, policy_text: str = "")
 
     parts = re.split(r'\s*[|\-–—:.]\s*', clean_name)
     cleaned_parts = []
-    boilerplate_words = {
-        "privacy policy", "privacy notice", "data protection policy",
-        "terms and conditions", "terms of service", "home", "official site",
-        "submitted policy document", "unknown", "website", "privacy", "cookie policy"
-    }
     for p in parts:
         p_strip = p.strip().strip("._- ")
-        if p_strip.lower() not in boilerplate_words and len(p_strip) > 1:
+        if len(p_strip) > 1 and not _is_generic_page_heading(p_strip):
             cleaned_parts.append(p_strip)
 
     entity_patterns = [
@@ -400,7 +447,10 @@ def extract_clean_entity_and_domain(raw_name_or_url: str, policy_text: str = "")
                 break
 
     # If candidate_name is empty or generic, check policy_text for explicit entity name
-    if (not candidate_name or candidate_name.lower() in ["the organization", "unknown", "policy", "privacy"]) and policy_text:
+    if candidate_name and _is_generic_page_heading(candidate_name):
+        candidate_name = ""
+
+    if not candidate_name and policy_text:
         text_head = policy_text[:3000]
         text_patterns = [
             r'\b([A-Z][a-zA-Z0-9&.\'\s]{1,35}\s+(?:University|College|Hospital|Clinic|Medical Centre|Dispensary|Academy|SACCO|Bank))\b',
@@ -1035,7 +1085,8 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, str]
     logger.info("Scraping target URL: %s", target_url)
 
     COMMON_PRIVACY_PATHS = [
-        "/privacy-policy/", "/privacy-policy", "/privacy", "/policies/privacy-policy", "/privacy-notice", "/data-protection"
+        "/privacy-policy/", "/privacy-policy", "/privacy", "/policies/privacy-policy",
+        "/privacy-notice", "/data-protection", "/data-privacy-statement", "/data-privacy-statements"
     ]
 
     try:
@@ -1052,27 +1103,17 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, str]
         soup = BeautifulSoup(raw_html, "html.parser")
 
         # Extract real organization name from og:site_name or clean <title>
-        og_name = ""
-        og_tag = soup.find("meta", property="og:site_name") or soup.find("meta", attrs={"name": "og:site_name"})
-        if og_tag and og_tag.get("content"):
-            og_name = og_tag["content"].strip()
-
-        raw_title = soup.title.string.strip() if soup.title and soup.title.string else parsed.netloc
-        if not og_name and raw_title:
-            t_parts = re.split(r'\s*[|\-–—:]\s*', raw_title)
-            for tp in t_parts:
-                tp_clean = tp.strip()
-                if tp_clean and tp_clean.lower() not in ("home", "welcome", "official site", "privacy policy", "privacy notice"):
-                    og_name = tp_clean
-                    break
-
-        page_title = og_name or raw_title.replace("\x00", "")
+        og_name = _extract_brand_title(soup)
+        page_title = og_name
 
         # Detect whether the requested URL is a homepage / root domain vs a direct policy page
         raw_path = parsed.path.rstrip('/')
         is_homepage = raw_path in ('', '/index.html', '/index.php', '/home', '/en', '/ke')
         is_direct_policy = (not is_homepage) and any(
-            k in parsed.path.lower() for k in ["privacy", "data-protection", "privacy-policy", "data-privacy"]
+            k in parsed.path.lower() for k in [
+                "privacy", "data-protection", "privacy-policy", "data-privacy",
+                "data-privacy-statement", "data-privacy-statements"
+            ]
         )
 
         clean_text = clean_html_text(raw_html)
@@ -1093,8 +1134,14 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, str]
 
                 # Look for privacy or data protection keywords in visible anchor text or href
                 has_privacy_keyword = (
-                    any(kw in link_text for kw in ["privacy", "data protection", "data-protection", "privacy policy", "privacy notice"])
-                    or any(kw in href_lower for kw in ["privacy", "data-protection", "dataprotection"])
+                    any(kw in link_text for kw in [
+                        "privacy", "data protection", "data-protection", "privacy policy",
+                        "privacy notice", "data privacy statement", "data privacy statements"
+                    ])
+                    or any(kw in href_lower for kw in [
+                        "privacy", "data-protection", "dataprotection",
+                        "data-privacy-statement", "data-privacy-statements"
+                    ])
                 )
 
                 if has_privacy_keyword:
@@ -1125,10 +1172,7 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, str]
                         bot_err = check_bot_wall_or_insufficient_content(policy_text, policy_html)
 
                         if not bot_err:
-                            p_og = policy_soup.find("meta", property="og:site_name") or policy_soup.find("meta", attrs={"name": "og:site_name"})
-                            p_og_name = p_og["content"].strip() if p_og and p_og.get("content") else og_name
-                            raw_p_title = policy_soup.title.string.strip() if policy_soup.title and policy_soup.title.string else page_title
-                            final_title = p_og_name or raw_p_title.replace("\x00", "")
+                            final_title = _extract_brand_title(policy_soup, fallback=og_name)
                             return {
                                 "source_url": policy_resp.url.replace("\x00", ""),
                                 "title": final_title,
@@ -1153,10 +1197,7 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, str]
                         bot_err = check_bot_wall_or_insufficient_content(probe_text, probe_html)
                         if not bot_err:
                             probe_soup = BeautifulSoup(probe_html, "html.parser")
-                            p_og = probe_soup.find("meta", property="og:site_name") or probe_soup.find("meta", attrs={"name": "og:site_name"})
-                            p_og_name = p_og["content"].strip() if p_og and p_og.get("content") else og_name
-                            raw_p_title = probe_soup.title.string.strip() if probe_soup.title and probe_soup.title.string else page_title
-                            final_title = p_og_name or raw_p_title.replace("\x00", "")
+                            final_title = _extract_brand_title(probe_soup, fallback=og_name)
                             logger.info("Successfully discovered privacy policy at probe path: %s", probe_url)
                             return {
                                 "source_url": probe_resp.url.replace("\x00", ""),

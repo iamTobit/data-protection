@@ -1108,6 +1108,85 @@ class TestFlaskRoutes(unittest.TestCase):
             self.assertIn("image/svg+xml", resp.content_type)
             self.assertIn(b"<svg", resp.data)
 
+    def test_generic_legal_heading_never_overrides_brand_name(self):
+        """Verifies generic headings like 'Legal' or 'Terms, Privacy & Data Protection' never override brand names."""
+        from bs4 import BeautifulSoup
+        from services.rag_auditor import _extract_brand_title, extract_clean_entity_and_domain
+
+        # 1. Multi-segment title starting with 'Legal' and compound policy heading
+        soup_legal = BeautifulSoup(
+            "<html><head><title>Legal — Terms, Privacy &amp; Data Protection | SOKONI MARKETPLACE</title></head></html>",
+            "html.parser"
+        )
+        self.assertEqual(_extract_brand_title(soup_legal), "SOKONI MARKETPLACE")
+
+        # 2. Subpage with generic heading preserves homepage brand fallback
+        soup_sub = BeautifulSoup("<html><head><title>Legal</title></head></html>", "html.parser")
+        self.assertEqual(_extract_brand_title(soup_sub, fallback="SOKONI MARKETPLACE"), "SOKONI MARKETPLACE")
+        self.assertEqual(_extract_brand_title(soup_sub), "")
+
+        # 3. Real brand containing 'Legal' is preserved
+        soup_firm = BeautifulSoup(
+            "<html><head><title>Privacy Policy | Bowmans Legal</title></head></html>",
+            "html.parser"
+        )
+        self.assertEqual(_extract_brand_title(soup_firm), "Bowmans Legal")
+
+        # 4. extract_clean_entity_and_domain ignores 'Legal' and falls back to policy text / domain
+        entity, domain = extract_clean_entity_and_domain(
+            "Legal | https://mysokoni.co.ke/legal#privacy",
+            "SOKONI is operated by Bravilex International Co. Limited in Kenya."
+        )
+        self.assertNotEqual(entity.lower(), "legal")
+        self.assertEqual(domain, "mysokoni.co.ke")
+        self.assertIn("Bravilex", entity)
+
+        # 5. Without body text, falls back to clean domain brand rather than 'Legal'
+        entity2, domain2 = extract_clean_entity_and_domain("Legal | https://mysokoni.co.ke/legal#privacy", "")
+        self.assertNotEqual(entity2.lower(), "legal")
+        self.assertEqual(domain2, "mysokoni.co.ke")
+        self.assertIn("Mysokoni", entity2)
+
+    def test_crawler_discovers_data_privacy_statement_paths(self):
+        """Verifies URL crawler probes /data-privacy-statement and /data-privacy-statements."""
+        from services.rag_auditor import scrape_policy_from_url
+
+        policy_body = (
+            "<html><head><title>Data Privacy Statement | Safaricom PLC</title></head>"
+            "<body><h1>Data Privacy Statement</h1>"
+            "<p>Safaricom PLC processes personal data in strict compliance with the Kenya Data Protection Act, 2019 "
+            "and the Data Protection (General) Regulations, 2021. We collect subscriber identity, mobile network usage, "
+            "and billing records to provide telecommunications and mobile money services. We retain financial and tax "
+            "records for seven years as required under Kenyan law and report data breaches to the ODPC within 72 hours. "
+            "Data subjects may exercise rights of access, rectification, erasure, portability, and objection by contacting "
+            "our Data Protection Officer at dpo@safaricom.co.ke or lodging complaints with the ODPC at Britam Tower.</p>"
+            "</body></html>"
+        )
+        homepage_html = "<html><head><title>Safaricom PLC - Home</title></head><body><h1>Welcome</h1></body></html>"
+
+        for target_path in ("/data-privacy-statement", "/data-privacy-statements"):
+            def fake_get(url, **kwargs):
+                resp = MagicMock()
+                resp.encoding = "utf-8"
+                resp.url = url
+                if url.rstrip("/") == "https://exampletelco.co.ke":
+                    resp.status_code = 200
+                    resp.text = homepage_html
+                elif url.endswith(target_path):
+                    resp.status_code = 200
+                    resp.text = policy_body
+                else:
+                    resp.status_code = 404
+                    resp.text = "Not Found"
+                return resp
+
+            with patch("services.rag_auditor.is_safe_public_url", return_value=True), \
+                 patch("services.rag_auditor.requests.Session.get", side_effect=fake_get):
+                result = scrape_policy_from_url("https://exampletelco.co.ke")
+                self.assertTrue(result["source_url"].endswith(target_path))
+                self.assertEqual(result["title"], "Safaricom PLC")
+                self.assertIn("Data Protection Act", result["text"])
+
 
 if __name__ == "__main__":
     unittest.main()
