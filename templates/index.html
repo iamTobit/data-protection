@@ -1,6 +1,96 @@
 {% extends "base.html" %}
 
 {% block title %}SeraGuard | Kenya Data Protection Act 2019 Compliance Auditor & Policy Generator{% endblock %}
+{% block meta_description %}Audit your website Privacy Policy against the Kenya Data Protection Act, 2019 & ODPC General Regulations, 2021 in seconds. Avoid up to KES 5M fines and download a tailored compliant policy.{% endblock %}
+{% block canonical_url %}{{ site_base_url }}/{% endblock %}
+
+{% block extra_head %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "name": "SeraGuard",
+      "url": "{{ site_base_url }}/",
+      "logo": "{{ site_base_url }}/static/favicon.svg",
+      "email": "support@seraguard.co.ke",
+      "address": {
+        "@type": "PostalAddress",
+        "postOfficeBoxNumber": "P.O. Box 181-00517",
+        "streetAddress": "Police Dog Unit Road, Lang'ata",
+        "addressLocality": "Nairobi",
+        "addressCountry": "KE"
+      }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "SeraGuard ODPC Compliance Auditor",
+      "applicationCategory": "BusinessApplication",
+      "operatingSystem": "Web",
+      "url": "{{ site_base_url }}/",
+      "image": "{{ site_base_url }}/static/og-image.png",
+      "description": "Automated privacy policy compliance auditor and replacement policy generator aligned with the Kenya Data Protection Act, 2019 and the Data Protection (General) Regulations, 2021.",
+      "areaServed": {
+        "@type": "Country",
+        "name": "Kenya"
+      },
+      "offers": {
+        "@type": "Offer",
+        "price": "{{ report_price }}",
+        "priceCurrency": "KES",
+        "availability": "https://schema.org/InStock"
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is the penalty for violating the Kenya Data Protection Act, 2019?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Under Section 63 of the Kenya Data Protection Act, 2019, the Office of the Data Protection Commissioner (ODPC) may impose an administrative penalty of up to KES 5,000,000 or 1% of the organization's annual turnover for the preceding financial year, whichever is lower."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does my Kenyan website or SME need an ODPC-compliant Privacy Policy?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Under Sections 25 and 29 of the Kenya Data Protection Act, 2019, any data controller or processor collecting personal data of individuals in Kenya—such as names, phone numbers, M-Pesa details, emails, or cookies—must provide transparent notice explaining the lawful basis, retention periods, cross-border safeguards, and data subject rights."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "When is appointing a Data Protection Officer (DPO) mandatory in Kenya?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Under Section 24(1) of the Kenya Data Protection Act, 2019, designating a Data Protection Officer is mandatory for public bodies, organizations conducting regular and systematic large-scale monitoring, or entities whose core activities involve processing sensitive personal data such as hospitals, schools, banks, SACCOs, and digital lenders. Other businesses can designate a dedicated privacy compliance contact channel."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How fast must a data breach be reported to the ODPC in Kenya?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Under Section 43 of the Kenya Data Protection Act, 2019, data controllers must notify the Office of the Data Protection Commissioner within 72 hours of becoming aware of a personal data breach that poses a real risk of harm to data subjects."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How does SeraGuard audit my Privacy Policy and generate a compliant draft?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Paste your website URL, upload a PDF/DOCX/TXT file, or paste your Privacy Policy text. SeraGuard evaluates your document across 10 Kenyan statutory compliance criteria for free, displays your ODPC readiness score and top violation, and lets you unlock the full gap breakdown plus a sector-tailored replacement Privacy Policy via M-Pesa."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+{% endblock %}
 
 {% block content %}
 <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
@@ -297,6 +387,67 @@
             </div>
         </div>
     </div>
+
+    <!-- Kenyan ODPC Compliance FAQ Section -->
+    <section id="odpc-faq" class="max-w-4xl mx-auto mb-14" aria-labelledby="odpc-faq-heading">
+        <div class="text-center max-w-2xl mx-auto mb-8">
+            <span class="text-xs font-bold text-emerald-700 uppercase tracking-wider">Kenya DPA 2019 Guide</span>
+            <h2 id="odpc-faq-heading" class="text-2xl font-bold text-slate-900 mt-1">Frequently Asked Questions on ODPC Compliance</h2>
+            <p class="text-sm text-slate-600 mt-1">Key statutory requirements under the Kenya Data Protection Act, 2019 and the Data Protection (General) Regulations, 2021.</p>
+        </div>
+
+        <div class="space-y-3">
+            <details class="group bg-white rounded-xl border border-slate-200 shadow-sm p-5 open:border-emerald-300 transition">
+                <summary class="flex items-center justify-between cursor-pointer list-none font-bold text-slate-900 text-sm">
+                    <span>What is the penalty for violating the Kenya Data Protection Act, 2019?</span>
+                    <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 group-open:rotate-180 transition-transform shrink-0 ml-3"></i>
+                </summary>
+                <p class="text-xs sm:text-sm text-slate-600 mt-3 leading-relaxed">
+                    Under <strong>Section 63</strong> of the Kenya Data Protection Act, 2019, the Office of the Data Protection Commissioner (ODPC) may impose an administrative penalty of up to <strong>KES 5,000,000 or 1% of the organization's annual turnover for the preceding financial year, whichever is lower</strong>, in addition to enforcement notices and compensation orders.
+                </p>
+            </details>
+
+            <details class="group bg-white rounded-xl border border-slate-200 shadow-sm p-5 open:border-emerald-300 transition">
+                <summary class="flex items-center justify-between cursor-pointer list-none font-bold text-slate-900 text-sm">
+                    <span>Does my Kenyan website or SME need an ODPC-compliant Privacy Policy?</span>
+                    <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 group-open:rotate-180 transition-transform shrink-0 ml-3"></i>
+                </summary>
+                <p class="text-xs sm:text-sm text-slate-600 mt-3 leading-relaxed">
+                    Yes. Under <strong>Sections 25 and 29</strong> of the DPA 2019, any Kenyan business, clinic, school, SACCO, e-commerce store, or NGO collecting personal data (names, phone numbers, M-Pesa records, emails, IDs, or analytics cookies) must publish clear notice of its controller identity, lawful bases (Section 30), finite retention periods (Section 39), cross-border safeguards (Section 48), and ODPC complaint rights (Section 56).
+                </p>
+            </details>
+
+            <details class="group bg-white rounded-xl border border-slate-200 shadow-sm p-5 open:border-emerald-300 transition">
+                <summary class="flex items-center justify-between cursor-pointer list-none font-bold text-slate-900 text-sm">
+                    <span>When is appointing a Data Protection Officer (DPO) mandatory in Kenya?</span>
+                    <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 group-open:rotate-180 transition-transform shrink-0 ml-3"></i>
+                </summary>
+                <p class="text-xs sm:text-sm text-slate-600 mt-3 leading-relaxed">
+                    Under <strong>Section 24(1)</strong> of the Act, designating a DPO is mandatory only if your organization is a public body, performs regular and systematic large-scale monitoring, or processes sensitive personal data as a core activity (such as hospitals, schools, banks, SACCOs, and digital credit providers). Other private businesses satisfy Section 29 by maintaining a dedicated privacy compliance contact channel.
+                </p>
+            </details>
+
+            <details class="group bg-white rounded-xl border border-slate-200 shadow-sm p-5 open:border-emerald-300 transition">
+                <summary class="flex items-center justify-between cursor-pointer list-none font-bold text-slate-900 text-sm">
+                    <span>How fast must a personal data breach be reported to the ODPC?</span>
+                    <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 group-open:rotate-180 transition-transform shrink-0 ml-3"></i>
+                </summary>
+                <p class="text-xs sm:text-sm text-slate-600 mt-3 leading-relaxed">
+                    Under <strong>Section 43</strong> of the Kenya Data Protection Act, 2019, data controllers must notify the ODPC within <strong>72 hours</strong> of becoming aware of a personal data breach where there is a real risk of harm to data subjects, and notify affected individuals in writing without undue delay.
+                </p>
+            </details>
+
+            <details class="group bg-white rounded-xl border border-slate-200 shadow-sm p-5 open:border-emerald-300 transition">
+                <summary class="flex items-center justify-between cursor-pointer list-none font-bold text-slate-900 text-sm">
+                    <span>How does SeraGuard audit my Privacy Policy and generate a compliant draft?</span>
+                    <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 group-open:rotate-180 transition-transform shrink-0 ml-3"></i>
+                </summary>
+                <p class="text-xs sm:text-sm text-slate-600 mt-3 leading-relaxed">
+                    Enter your website URL, upload a PDF/DOCX/TXT document, or paste your current Privacy Policy text above. SeraGuard evaluates your policy across 10 Kenyan statutory compliance criteria for free, highlights your readiness score and top violation, and lets you unlock the complete gap analysis and a sector-tailored replacement Privacy Policy in TXT and PDF formats via instant M-Pesa STK Push.
+                </p>
+            </details>
+        </div>
+    </section>
 
 </div>
 

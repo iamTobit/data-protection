@@ -3,9 +3,10 @@
 {% block title %}ODPC Compliance Assessment: {{ target_display_name or (full_report.entity_name if full_report is
 defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Risk) | SeraGuard{% endblock %}
 
+{% block meta_robots %}<!-- Prevent public search engine indexing of private organization compliance findings -->
+<meta name="robots" content="noindex, nofollow">{% endblock %}
+
 {% block extra_head %}
-<!-- Prevent public search engine indexing of private organization compliance findings -->
-<meta name="robots" content="noindex, nofollow">
 <style>
     .frosted-overlay {
         background: rgba(255, 255, 255, 0.88);

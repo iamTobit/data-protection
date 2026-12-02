@@ -1187,6 +1187,62 @@ class TestFlaskRoutes(unittest.TestCase):
                 self.assertEqual(result["title"], "Safaricom PLC")
                 self.assertIn("Data Protection Act", result["text"])
 
+    def test_seo_routes_metadata_and_noindex_protection(self):
+        """Verifies /robots.txt, /sitemap.xml, Open Graph tags, JSON-LD schema, and report noindex headers."""
+        import json
+        import re
+        import xml.etree.ElementTree as ET
+        from app import app
+
+        with app.test_client() as client:
+            # 1. robots.txt
+            robots_resp = client.get("/robots.txt")
+            self.assertEqual(robots_resp.status_code, 200)
+            self.assertIn("text/plain", robots_resp.content_type)
+            robots_txt = robots_resp.get_data(as_text=True)
+            self.assertIn("Disallow: /report/", robots_txt)
+            self.assertIn("Disallow: /download/", robots_txt)
+            self.assertIn("Disallow: /api/", robots_txt)
+            self.assertIn("Sitemap: https://seraguard.co.ke/sitemap.xml", robots_txt)
+
+            # 2. sitemap.xml
+            sitemap_resp = client.get("/sitemap.xml")
+            self.assertEqual(sitemap_resp.status_code, 200)
+            self.assertIn("xml", sitemap_resp.content_type)
+            sitemap_xml = sitemap_resp.get_data(as_text=True)
+            root = ET.fromstring(sitemap_xml)
+            locs = [el.text for el in root.iter() if el.tag.endswith("loc")]
+            self.assertIn("https://seraguard.co.ke/", locs)
+            self.assertIn("https://seraguard.co.ke/privacy-policy", locs)
+            self.assertIn("https://seraguard.co.ke/terms", locs)
+            self.assertFalse(any("/report/" in loc for loc in locs))
+
+            # 3. Homepage meta, OG tags, OG image asset, and valid JSON-LD
+            home_resp = client.get("/")
+            self.assertEqual(home_resp.status_code, 200)
+            html = home_resp.get_data(as_text=True)
+            self.assertIn('<link rel="canonical" href="https://seraguard.co.ke/">', html)
+            self.assertIn('<meta name="description"', html)
+            self.assertIn('property="og:image" content="https://seraguard.co.ke/static/og-image.png"', html)
+            self.assertIn('name="twitter:card" content="summary_large_image"', html)
+            self.assertIn('id="odpc-faq"', html)
+
+            ld_match = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
+            self.assertIsNotNone(ld_match)
+            ld_data = json.loads(ld_match.group(1))
+            graph_types = {node["@type"] for node in ld_data["@graph"]}
+            self.assertEqual(graph_types, {"Organization", "SoftwareApplication", "FAQPage"})
+
+            # 4. Static OG image exists and serves cleanly
+            og_resp = client.get("/static/og-image.png")
+            self.assertEqual(og_resp.status_code, 200)
+            self.assertIn("image/png", og_resp.content_type)
+
+            # 5. Private report route sends X-Robots-Tag: noindex, nofollow
+            with patch("app.fetch_audit_report", return_value=None):
+                rep_resp = client.get("/report/11111111-2222-3333-4444-555555555555")
+                self.assertEqual(rep_resp.headers.get("X-Robots-Tag"), "noindex, nofollow")
+
 
 if __name__ == "__main__":
     unittest.main()

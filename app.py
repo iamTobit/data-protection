@@ -110,13 +110,25 @@ def inject_support_info():
         wa_num = "254185376644"
         formatted_phone = "+254 185 376 644"
     current_price = int(os.getenv("REPORT_UNLOCK_PRICE_KES", str(REPORT_PRICE)))
+    site_base_url = os.getenv("SITE_BASE_URL", "https://seraguard.co.ke").strip().rstrip("/")
     return {
         "support_phone_raw": support_phone,
         "support_phone_formatted": formatted_phone,
         "support_phone_wa": wa_num,
         "report_price": current_price,
         "report_price_formatted": f"{current_price:,}",
+        "site_base_url": site_base_url,
+        "google_site_verification": os.getenv("GOOGLE_SITE_VERIFICATION", "").strip(),
     }
+
+
+@app.after_request
+def add_seo_security_headers(response):
+    """Prevents search engine indexing of private audit reports, downloads, and API responses."""
+    path = request.path or ""
+    if path.startswith(("/report/", "/download/", "/api/", "/health")):
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
 
 
 def is_simulation_allowed() -> bool:
@@ -942,6 +954,56 @@ def favicon():
         "favicon.svg",
         mimetype="image/svg+xml"
     )
+
+
+@app.route("/robots.txt")
+def robots_txt():
+    """Directs search engine crawlers to public pages and blocks private client reports."""
+    site_base_url = os.getenv("SITE_BASE_URL", "https://seraguard.co.ke").strip().rstrip("/")
+    lines = [
+        "User-agent: *",
+        "Allow: /",
+        "Allow: /privacy-policy",
+        "Allow: /terms",
+        "Disallow: /report/",
+        "Disallow: /download/",
+        "Disallow: /api/",
+        "Disallow: /simulate-payment/",
+        "Disallow: /mock-pay/",
+        "Disallow: /health",
+        "",
+        f"Sitemap: {site_base_url}/sitemap.xml",
+        "",
+    ]
+    return Response("\n".join(lines), mimetype="text/plain; charset=utf-8")
+
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    """Generates XML sitemap for public indexable pages."""
+    site_base_url = os.getenv("SITE_BASE_URL", "https://seraguard.co.ke").strip().rstrip("/")
+    today_iso = datetime.utcnow().strftime("%Y-%m-%d")
+    urls = [
+        ("/", "weekly", "1.0"),
+        ("/privacy-policy", "monthly", "0.5"),
+        ("/terms", "monthly", "0.5"),
+    ]
+    url_entries = "\n".join(
+        f"  <url>\n"
+        f"    <loc>{site_base_url}{path}</loc>\n"
+        f"    <lastmod>{today_iso}</lastmod>\n"
+        f"    <changefreq>{freq}</changefreq>\n"
+        f"    <priority>{prio}</priority>\n"
+        f"  </url>"
+        for path, freq, prio in urls
+    )
+    xml_body = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"{url_entries}\n"
+        "</urlset>\n"
+    )
+    return Response(xml_body, mimetype="application/xml; charset=utf-8")
 
 
 @app.route("/health")

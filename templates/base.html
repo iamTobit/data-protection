@@ -1,11 +1,38 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-KE">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}SeraGuard | Kenyan ODPC Compliance Auditor & Data Protection Act 2019 SaaS{% endblock %}
-    </title>
+    <title>{% block title %}SeraGuard | Kenyan ODPC Compliance Auditor & Data Protection Act 2019 SaaS{% endblock %}</title>
+    <meta name="description" content="{% block meta_description %}Audit your website Privacy Policy against the Kenya Data Protection Act, 2019 and ODPC General Regulations, 2021 in seconds. Detect statutory gaps and generate a tailored compliant policy.{% endblock %}">
+    <meta name="keywords" content="{% block meta_keywords %}Kenya Data Protection Act 2019, ODPC compliance Kenya, privacy policy audit Kenya, ODPC privacy policy generator, Data Protection General Regulations 2021, ODPC fines Kenya, SeraGuard{% endblock %}">
+    <meta name="author" content="SeraGuard Kenya">
+    <meta name="theme-color" content="#047857">
+    {% block meta_robots %}<meta name="robots" content="index, follow">{% endblock %}
+    {% if google_site_verification %}
+    <meta name="google-site-verification" content="{{ google_site_verification }}">
+    {% endif %}
+    <link rel="canonical" href="{% block canonical_url %}{{ site_base_url }}{{ request.path if request.path != '/' else '/' }}{% endblock %}">
+
+    <!-- Open Graph / WhatsApp / LinkedIn Preview -->
+    <meta property="og:type" content="{% block og_type %}website{% endblock %}">
+    <meta property="og:site_name" content="SeraGuard">
+    <meta property="og:locale" content="en_KE">
+    <meta property="og:title" content="{% block og_title %}SeraGuard | Kenya Data Protection Act 2019 Compliance Auditor{% endblock %}">
+    <meta property="og:description" content="{% block og_description %}Scan your Privacy Policy URL, PDF, or DOCX against the Kenya Data Protection Act, 2019 in seconds. Avoid up to KES 5,000,000 ODPC penalties and get a tailored compliant replacement policy.{% endblock %}">
+    <meta property="og:url" content="{{ site_base_url }}{{ request.path if request.path != '/' else '/' }}">
+    <meta property="og:image" content="{{ site_base_url }}/static/og-image.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="SeraGuard Kenya - ODPC Compliance & Data Protection Act 2019 Policy Auditor">
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{% block twitter_title %}SeraGuard | Kenya Data Protection Act 2019 Compliance Auditor{% endblock %}">
+    <meta name="twitter:description" content="{% block twitter_description %}Audit your Privacy Policy against Kenya's DPA 2019 & ODPC regulations in seconds and get a tailored compliant redraft.{% endblock %}">
+    <meta name="twitter:image" content="{{ site_base_url }}/static/og-image.png">
+
     <!-- Favicon -->
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.svg') }}">
@@ -75,9 +102,13 @@
                     class="text-sm font-medium text-slate-600 hover:text-emerald-700 transition flex items-center gap-1">
                     <i data-lucide="scan" class="w-4 h-4"></i> New Audit
                 </a>
-                <a href="#how-it-works"
+                <a href="/#how-it-works"
                     class="hidden md:inline-flex text-sm font-medium text-slate-600 hover:text-emerald-700 transition">
                     ODPC Regulations
+                </a>
+                <a href="/#odpc-faq"
+                    class="hidden lg:inline-flex text-sm font-medium text-slate-600 hover:text-emerald-700 transition">
+                    FAQ
                 </a>
                 <div
                     class="hidden sm:flex items-center text-xs bg-slate-100 text-slate-600 px-3 py-1.5 rounded-md border border-slate-200">
