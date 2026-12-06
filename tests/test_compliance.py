@@ -1205,17 +1205,41 @@ class TestFlaskRoutes(unittest.TestCase):
             self.assertIn("Disallow: /api/", robots_txt)
             self.assertIn("Sitemap: https://seraguard.co.ke/sitemap.xml", robots_txt)
 
-            # 2. sitemap.xml
+            # 2. sitemap.xml includes all 7 public pages with accurate priorities
             sitemap_resp = client.get("/sitemap.xml")
             self.assertEqual(sitemap_resp.status_code, 200)
             self.assertIn("xml", sitemap_resp.content_type)
             sitemap_xml = sitemap_resp.get_data(as_text=True)
             root = ET.fromstring(sitemap_xml)
-            locs = [el.text for el in root.iter() if el.tag.endswith("loc")]
-            self.assertIn("https://seraguard.co.ke/", locs)
-            self.assertIn("https://seraguard.co.ke/privacy-policy", locs)
-            self.assertIn("https://seraguard.co.ke/terms", locs)
-            self.assertFalse(any("/report/" in loc for loc in locs))
+            url_map = {}
+            for url_el in root:
+                loc = next((c.text for c in url_el if c.tag.endswith("loc")), None)
+                prio = next((c.text for c in url_el if c.tag.endswith("priority")), None)
+                if loc:
+                    url_map[loc] = prio
+
+            expected_guides = [
+                "/odpc-compliance-checklist",
+                "/privacy-policy-generator-kenya",
+                "/odpc-fines-and-penalties",
+                "/dpo-requirements-kenya",
+            ]
+            self.assertEqual(url_map.get("https://seraguard.co.ke/"), "1.0")
+            for guide_path in expected_guides:
+                self.assertEqual(url_map.get(f"https://seraguard.co.ke{guide_path}"), "0.9")
+            self.assertEqual(url_map.get("https://seraguard.co.ke/privacy-policy"), "0.3")
+            self.assertEqual(url_map.get("https://seraguard.co.ke/terms"), "0.3")
+            self.assertFalse(any("/report/" in loc for loc in url_map))
+
+            # 2b. Verify all 4 SEO guide routes return 200 with canonical link & valid JSON-LD
+            for guide_path in expected_guides:
+                g_resp = client.get(guide_path)
+                self.assertEqual(g_resp.status_code, 200, f"Guide {guide_path} failed to render")
+                g_html = g_resp.get_data(as_text=True)
+                self.assertIn(f'<link rel="canonical" href="https://seraguard.co.ke{guide_path}">', g_html)
+                g_ld = re.search(r'<script type="application/ld\+json">(.*?)</script>', g_html, re.S)
+                self.assertIsNotNone(g_ld, f"Missing JSON-LD on {guide_path}")
+                json.loads(g_ld.group(1))
 
             # 3. Homepage meta, OG tags, OG image asset, and valid JSON-LD
             home_resp = client.get("/")

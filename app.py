@@ -9,7 +9,7 @@ import json
 import logging
 import hashlib
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from flask import Flask, render_template, request, jsonify, redirect, url_for, flash, Response, send_from_directory
@@ -934,6 +934,30 @@ def simulate_sandbox_payment(audit_id):
         return jsonify({"success": False, "error": str(e)}), 500
 
 
+@app.route("/odpc-compliance-checklist")
+def odpc_checklist_page():
+    """Public SEO guide: 10-point Kenya Data Protection Act 2019 & ODPC compliance checklist."""
+    return render_template("odpc_checklist.html")
+
+
+@app.route("/privacy-policy-generator-kenya")
+def privacy_generator_kenya_page():
+    """Public SEO landing page: ODPC-compliant Privacy Policy generator for Kenyan sectors."""
+    return render_template("privacy_generator_kenya.html")
+
+
+@app.route("/odpc-fines-and-penalties")
+def odpc_penalties_page():
+    """Public SEO guide: ODPC fines, Section 63 penalties, and enforcement triggers in Kenya."""
+    return render_template("odpc_penalties.html")
+
+
+@app.route("/dpo-requirements-kenya")
+def dpo_requirements_page():
+    """Public SEO guide: Conditional Data Protection Officer (DPO) requirements under Section 24."""
+    return render_template("dpo_requirements.html")
+
+
 @app.route("/privacy-policy")
 def privacy_policy_page():
     """Renders the application's own Privacy Notice."""
@@ -963,8 +987,6 @@ def robots_txt():
     lines = [
         "User-agent: *",
         "Allow: /",
-        "Allow: /privacy-policy",
-        "Allow: /terms",
         "Disallow: /report/",
         "Disallow: /download/",
         "Disallow: /api/",
@@ -980,22 +1002,35 @@ def robots_txt():
 
 @app.route("/sitemap.xml")
 def sitemap_xml():
-    """Generates XML sitemap for public indexable pages."""
+    """Generates XML sitemap for all public indexable pages with real template modification dates."""
     site_base_url = os.getenv("SITE_BASE_URL", "https://seraguard.co.ke").strip().rstrip("/")
-    today_iso = datetime.utcnow().strftime("%Y-%m-%d")
-    urls = [
-        ("/", "weekly", "1.0"),
-        ("/privacy-policy", "monthly", "0.5"),
-        ("/terms", "monthly", "0.5"),
+    templates_dir = os.path.join(app.root_path, "templates")
+
+    def template_lastmod(filename: str) -> str:
+        full_path = os.path.join(templates_dir, filename)
+        try:
+            ts = os.path.getmtime(full_path)
+            return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+        except OSError:
+            return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    pages = [
+        ("/", "index.html", "weekly", "1.0"),
+        ("/odpc-compliance-checklist", "odpc_checklist.html", "monthly", "0.9"),
+        ("/privacy-policy-generator-kenya", "privacy_generator_kenya.html", "monthly", "0.9"),
+        ("/odpc-fines-and-penalties", "odpc_penalties.html", "monthly", "0.9"),
+        ("/dpo-requirements-kenya", "dpo_requirements.html", "monthly", "0.9"),
+        ("/privacy-policy", "privacy_policy.html", "yearly", "0.3"),
+        ("/terms", "terms.html", "yearly", "0.3"),
     ]
     url_entries = "\n".join(
         f"  <url>\n"
         f"    <loc>{site_base_url}{path}</loc>\n"
-        f"    <lastmod>{today_iso}</lastmod>\n"
+        f"    <lastmod>{template_lastmod(tpl)}</lastmod>\n"
         f"    <changefreq>{freq}</changefreq>\n"
         f"    <priority>{prio}</priority>\n"
         f"  </url>"
-        for path, freq, prio in urls
+        for path, tpl, freq, prio in pages
     )
     xml_body = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'

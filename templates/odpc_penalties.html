@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+
+{% block title %}ODPC Fines & Section 63 Penalties Guide (Kenya DPA 2019) | SeraGuard{% endblock %}
+{% block meta_description %}Understand Office of the Data Protection Commissioner (ODPC) fines under Section 63 of the Kenya Data Protection Act, 2019—up to KES 5,000,000 or 1% of annual turnover, whichever is lower.{% endblock %}
+{% block meta_keywords %}ODPC fines Kenya, Section 63 Data Protection Act Kenya, ODPC penalty notice, KES 5 million fine Kenya, data breach penalty Kenya, ODPC complaints{% endblock %}
+{% block og_title %}ODPC Fines & Section 63 Penalties Guide (Kenya DPA 2019) | SeraGuard{% endblock %}
+{% block og_description %}Learn how ODPC administrative penalties work under Section 63 of the Kenya Data Protection Act, 2019 and the top compliance violations to fix today.{% endblock %}
+{% block canonical_url %}{{ site_base_url }}/odpc-fines-and-penalties{% endblock %}
+
+{% block extra_head %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "headline": "ODPC Fines & Section 63 Penalties Under the Kenya Data Protection Act, 2019",
+      "description": "Breakdown of administrative penalties, enforcement notices, and top ODPC violation triggers in Kenya.",
+      "author": { "@type": "Organization", "name": "SeraGuard" },
+      "publisher": {
+        "@type": "Organization",
+        "name": "SeraGuard",
+        "logo": { "@type": "ImageObject", "url": "{{ site_base_url }}/static/favicon.svg" }
+      },
+      "mainEntityOfPage": "{{ site_base_url }}/odpc-fines-and-penalties",
+      "inLanguage": "en-KE"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Home", "item": "{{ site_base_url }}/" },
+        { "@type": "ListItem", "position": 2, "name": "ODPC Fines & Penalties", "item": "{{ site_base_url }}/odpc-fines-and-penalties" }
+      ]
+    }
+  ]
+}
+</script>
+{% endblock %}
+
+{% block content %}
+<article class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <nav class="text-xs text-slate-500 mb-6 flex items-center gap-2" aria-label="Breadcrumb">
+        <a href="/" class="hover:text-emerald-700 transition">Home</a>
+        <span>/</span>
+        <span class="text-slate-800 font-semibold">ODPC Fines &amp; Penalties</span>
+    </nav>
+
+    <header class="mb-10">
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-50 text-red-800 border border-red-200 mb-3">
+            <i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-red-600"></i>
+            Section 63 Enforcement &amp; Penalty Notices
+        </span>
+        <h1 class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-4">
+            ODPC Fines &amp; Section 63 Penalties Under the Kenya Data Protection Act, 2019
+        </h1>
+        <p class="text-base text-slate-600 leading-relaxed">
+            The Office of the Data Protection Commissioner (ODPC) actively issues enforcement notices, penalty notices, and compensation awards against Kenyan businesses, digital lenders, schools, hospitals, and marketing platforms. Here is what Kenyan organizations must know to avoid regulatory action.
+        </p>
+    </header>
+
+    <!-- Highlight Penalty Card -->
+    <div class="bg-amber-50 border border-amber-200 rounded-2xl p-6 mb-10">
+        <h2 class="text-lg font-bold text-amber-950 mb-2">Exact Statutory Penalty Cap (Section 63, DPA 2019)</h2>
+        <p class="text-sm text-amber-900 leading-relaxed">
+            Under <strong>Section 63</strong> of the Kenya Data Protection Act, 2019, the maximum administrative penalty that the Data Commissioner may impose in a penalty notice is:
+            <strong>up to KES 5,000,000 or 1% of the organization's annual turnover for the preceding financial year, whichever is lower</strong>.
+            In addition, under <strong>Section 65</strong>, data subjects who suffer damage may claim financial compensation, and non-compliance with an enforcement notice constitutes a criminal offence under Section 58.
+        </p>
+    </div>
+
+    <!-- Top Violation Triggers -->
+    <section class="mb-12">
+        <h2 class="text-2xl font-bold text-slate-900 mb-5">Top 5 Triggers Behind ODPC Enforcement Actions</h2>
+        <div class="space-y-4">
+            <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                <h3 class="font-bold text-slate-900 text-base mb-1">1. Unsolicited Direct Marketing &amp; Missing Opt-Out (Section 37)</h3>
+                <p class="text-sm text-slate-600 leading-relaxed">Sending promotional SMS, bulk WhatsApp messages, or marketing emails without prior affirmative consent or a free opt-out facility (Regulations 15–17) is among the most frequently penalized violations in Kenya.</p>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                <h3 class="font-bold text-slate-900 text-base mb-1">2. Missing or Defective Privacy Notices (Sections 25 &amp; 29)</h3>
+                <p class="text-sm text-slate-600 leading-relaxed">Collecting customer, patient, student, or employee data without clearly disclosing the controller's identity, lawful basis (Section 30), retention period (Section 39), and rights—or publishing copied foreign templates with unedited placeholders.</p>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                <h3 class="font-bold text-slate-900 text-base mb-1">3. Failing to Report Data Breaches Within 72 Hours (Section 43)</h3>
+                <p class="text-sm text-slate-600 leading-relaxed">Organizations must notify the ODPC within 72 hours of discovering an unauthorized access incident or leak that creates a real risk of harm to affected individuals.</p>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                <h3 class="font-bold text-slate-900 text-base mb-1">4. Unlawful Processing of Children's or Sensitive Data (Sections 33 &amp; 44)</h3>
+                <p class="text-sm text-slate-600 leading-relaxed">Publishing photos or records of minors without verifiable parental consent (Section 33) or mishandling health, biometric, or financial data without strict Section 44 safeguards.</p>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                <h3 class="font-bold text-slate-900 text-base mb-1">5. Unprotected Cross-Border Transfers (Sections 48 &amp; 49)</h3>
+                <p class="text-sm text-slate-600 leading-relaxed">Transferring Kenyan residents' personal data to overseas cloud providers or third-party processors without appropriate safeguards and binding contractual agreements under Part VII (Regulations 40–48).</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Official ODPC Contact Box -->
+    <section class="bg-white rounded-2xl border border-emerald-200 p-6 mb-10 shadow-sm">
+        <h2 class="text-lg font-bold text-slate-900 mb-3">Official ODPC Supervisory Authority Contacts (Section 56)</h2>
+        <div class="text-sm text-slate-700 space-y-1.5">
+            <div><strong>Office of the Data Protection Commissioner (ODPC)</strong></div>
+            <div>&bull; <strong>Physical Address:</strong> Britam Tower, Upper Hill, Nairobi, Kenya</div>
+            <div>&bull; <strong>Postal Address:</strong> P.O. Box 30057-00100, Nairobi, Kenya</div>
+            <div>&bull; <strong>Telephone:</strong> +254 796 954 269</div>
+            <div>&bull; <strong>Email:</strong> complaints@odpc.go.ke / info@odpc.go.ke</div>
+            <div>&bull; <strong>Website:</strong> www.odpc.go.ke</div>
+        </div>
+    </section>
+
+    <!-- CTA -->
+    <div class="bg-slate-900 text-white rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-10">
+        <div>
+            <h2 class="text-lg font-bold mb-1">Find Your Compliance Gaps Before the ODPC Does</h2>
+            <p class="text-xs sm:text-sm text-slate-300">Run a free automated statutory audit of your website or Privacy Policy document in seconds.</p>
+        </div>
+        <a href="/" class="shrink-0 inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm px-5 py-3 rounded-xl transition">
+            <i data-lucide="shield-check" class="w-4 h-4"></i>
+            <span>Audit My Policy Now</span>
+        </a>
+    </div>
+
+    <section class="border-t border-slate-200 pt-8">
+        <h2 class="text-lg font-bold text-slate-900 mb-4">Related Compliance Guides</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <a href="/odpc-compliance-checklist" class="bg-white p-4 rounded-xl border border-slate-200 hover:border-emerald-400 transition shadow-sm">
+                <div class="font-bold text-sm text-slate-900 mb-1">10-Point ODPC Checklist</div>
+                <p class="text-xs text-slate-600">Full statutory readiness checklist for Kenyan organizations.</p>
+            </a>
+            <a href="/privacy-policy-generator-kenya" class="bg-white p-4 rounded-xl border border-slate-200 hover:border-emerald-400 transition shadow-sm">
+                <div class="font-bold text-sm text-slate-900 mb-1">Privacy Policy Generator Kenya</div>
+                <p class="text-xs text-slate-600">Generate a compliant 11-section replacement policy.</p>
+            </a>
+            <a href="/dpo-requirements-kenya" class="bg-white p-4 rounded-xl border border-slate-200 hover:border-emerald-400 transition shadow-sm">
+                <div class="font-bold text-sm text-slate-900 mb-1">DPO Requirements (Section 24)</div>
+                <p class="text-xs text-slate-600">See if your business must appoint a Data Protection Officer.</p>
+            </a>
+        </div>
+    </section>
+</article>
+{% endblock %}
