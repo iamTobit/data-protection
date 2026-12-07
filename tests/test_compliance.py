@@ -1267,6 +1267,102 @@ class TestFlaskRoutes(unittest.TestCase):
                 rep_resp = client.get("/report/11111111-2222-3333-4444-555555555555")
                 self.assertEqual(rep_resp.headers.get("X-Robots-Tag"), "noindex, nofollow")
 
+    def test_resend_payment_receipt_and_nonblocking_callback(self):
+        """Verifies Resend receipt formatting/attachment, email validation, and daemon thread dispatch on M-Pesa callback."""
+        import base64
+        from app import app
+        from services.email_service import send_payment_receipt
+
+        # 1. Missing RESEND_API_KEY skips gracefully without raising
+        with patch.dict(os.environ, {"RESEND_API_KEY": ""}, clear=False):
+            ok = send_payment_receipt(
+                to_email="founder@acme.co.ke",
+                entity_name="Acme Kenya Ltd",
+                audit_id="11111111-2222-3333-4444-555555555555",
+                mpesa_receipt="SHG12345AA",
+                amount_kes=2000,
+                report_url="https://seraguard.co.ke/report/11111111-2222-3333-4444-555555555555",
+                pdf_bytes=b"%PDF-1.4 fake",
+            )
+            self.assertFalse(ok)
+
+        # 2. Valid RESEND_API_KEY sends HTML receipt + PDF attachment
+        with patch.dict(os.environ, {"RESEND_API_KEY": "re_test_key"}, clear=False), \
+             patch("services.email_service.resend.Emails.send", return_value={"id": "email_123"}) as mock_send:
+            ok = send_payment_receipt(
+                to_email="founder@acme.co.ke",
+                entity_name="Acme & Co Ltd",
+                audit_id="11111111-2222-3333-4444-555555555555",
+                mpesa_receipt="SHG12345AA",
+                amount_kes=2000,
+                report_url="https://seraguard.co.ke/report/11111111-2222-3333-4444-555555555555",
+                pdf_bytes=b"%PDF-1.4 sample-policy",
+            )
+            self.assertTrue(ok)
+            mock_send.assert_called_once()
+            payload = mock_send.call_args[0][0]
+            self.assertEqual(payload["from"], "SeraGuard <support@seraguard.co.ke>")
+            self.assertEqual(payload["to"], ["founder@acme.co.ke"])
+            self.assertIn("KES 2,000", payload["html"])
+            self.assertIn("SHG12345AA", payload["html"])
+            self.assertIn("Acme &amp; Co Ltd", payload["html"])
+            self.assertIn("https://seraguard.co.ke/report/11111111-2222-3333-4444-555555555555", payload["html"])
+            self.assertEqual(len(payload["attachments"]), 1)
+            self.assertEqual(payload["attachments"][0]["filename"], "SeraGuard_ODPC_Policy.pdf")
+            self.assertEqual(
+                base64.b64decode(payload["attachments"][0]["content"]),
+                b"%PDF-1.4 sample-policy"
+            )
+
+        with app.test_client() as client:
+            # 3. Invalid customer_email is rejected with 400
+            with patch("app.fetch_audit_report", return_value={"id": "11111111-2222-3333-4444-555555555555", "is_paid": False}):
+                bad_resp = client.post(
+                    "/api/pay/stk-push/11111111-2222-3333-4444-555555555555",
+                    json={"phone_number": "0712345678", "customer_email": "not-an-email", "accepted_terms": True}
+                )
+                self.assertEqual(bad_resp.status_code, 400)
+
+            # 4. M-Pesa callback marks PAID, spawns daemon thread, and immediately returns 200 OK
+            mock_conn = MagicMock()
+            mock_cur = MagicMock()
+            mock_cur.fetchone.return_value = {"id": "11111111-2222-3333-4444-555555555555"}
+            mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+
+            callback_body = {
+                "Body": {
+                    "stkCallback": {
+                        "MerchantRequestID": "12345",
+                        "CheckoutRequestID": "ws_CO_99999",
+                        "ResultCode": 0,
+                        "ResultDesc": "The service request is processed successfully.",
+                        "CallbackMetadata": {
+                            "Item": [
+                                {"Name": "Amount", "Value": 2000},
+                                {"Name": "MpesaReceiptNumber", "Value": "SHG99999ZZ"},
+                                {"Name": "PhoneNumber", "Value": 254712345678}
+                            ]
+                        }
+                    }
+                }
+            }
+
+            with patch.dict(os.environ, {"MPESA_CALLBACK_SECRET": ""}, clear=False), \
+                 patch("app.get_db_connection") as mock_db, \
+                 patch("app.threading.Thread") as mock_thread:
+                mock_db.return_value.__enter__.return_value = mock_conn
+                cb_resp = client.post("/api/mpesa/callback", json=callback_body)
+                self.assertEqual(cb_resp.status_code, 200)
+                self.assertEqual(cb_resp.get_json()["ResultCode"], 0)
+                mock_thread.assert_called_once()
+                _, t_kwargs = mock_thread.call_args
+                self.assertTrue(t_kwargs.get("daemon"))
+                self.assertEqual(
+                    t_kwargs.get("args"),
+                    ("11111111-2222-3333-4444-555555555555", "SHG99999ZZ", 2000)
+                )
+                mock_thread.return_value.start.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

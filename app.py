@@ -8,6 +8,7 @@ import re
 import json
 import logging
 import hashlib
+import threading
 from uuid import UUID
 from datetime import datetime, timezone
 from typing import Optional
@@ -34,6 +35,7 @@ from services.mpesa import (
     query_stk_status,
     format_phone_number
 )
+from services.email_service import send_payment_receipt
 
 # Load environment configuration
 load_dotenv(override=True)
@@ -275,7 +277,7 @@ def fetch_audit_report(report_id: str) -> dict:
                 SELECT id, target_url_or_name, raw_input_text, risk_level,
                        teaser_summary, full_report, compliant_rewrite,
                        is_paid, mpesa_checkout_id, mpesa_receipt_number,
-                       phone_number, created_at, updated_at
+                       phone_number, customer_email, created_at, updated_at
                 FROM audit_reports
                 WHERE id = %s::uuid;
                 """,
@@ -358,6 +360,60 @@ def generate_ondemand_policy_for_audit(audit_id: str) -> Optional[str]:
     except Exception as e:
         logger.exception("Failed to generate on-demand policy for audit %s: %s", audit_id, e)
         return None
+
+
+def _post_payment_fulfillment_task(audit_id: str, receipt_code: str, amount_kes: int) -> None:
+    """
+    Background worker executed on a daemon thread immediately after M-Pesa confirmation:
+    1. Generates the on-demand ODPC-compliant Privacy Policy if needed.
+    2. Renders the PDF attachment (SeraGuard_ODPC_Policy.pdf).
+    3. Dispatches the Resend HTML receipt email to customer_email.
+    Wrapped in try/except so errors never affect Safaricom's 200 OK or report unlocking.
+    """
+    try:
+        policy_text = generate_ondemand_policy_for_audit(audit_id)
+        report = fetch_audit_report(audit_id)
+        if not report:
+            return
+
+        customer_email = (report.get("customer_email") or "").strip()
+        if not customer_email:
+            logger.info("No customer_email stored for audit %s; skipping Resend receipt.", audit_id)
+            return
+
+        full_report = report.get("full_report") or {}
+        if isinstance(full_report, str):
+            try:
+                full_report = json.loads(full_report)
+            except Exception:
+                full_report = {}
+
+        entity_name = (
+            (full_report.get("entity_name") if isinstance(full_report, dict) else None)
+            or report.get("target_url_or_name")
+            or "Your Organization"
+        )
+        final_policy = policy_text or report.get("compliant_rewrite") or ""
+        pdf_bytes = None
+        if final_policy and len(final_policy.strip()) > 100:
+            try:
+                pdf_bytes = generate_policy_pdf(final_policy, entity_name, audit_id)
+            except Exception as pdf_err:
+                logger.warning("PDF generation failed before receipt email for audit %s: %s", audit_id, pdf_err)
+
+        site_base_url = os.getenv("SITE_BASE_URL", "https://seraguard.co.ke").strip().rstrip("/")
+        report_url = f"{site_base_url}/report/{audit_id}"
+        send_payment_receipt(
+            to_email=customer_email,
+            entity_name=entity_name,
+            audit_id=audit_id,
+            mpesa_receipt=receipt_code,
+            amount_kes=amount_kes,
+            report_url=report_url,
+            pdf_bytes=pdf_bytes,
+        )
+    except Exception as bg_err:
+        logger.exception("Background post-payment fulfillment/email error for audit %s: %s", audit_id, bg_err)
 
 
 # -------------------------------------------------------------------------
@@ -731,9 +787,12 @@ def initiate_payment_endpoint(audit_id):
             }), 400
 
         phone_number = data.get("phone_number", "").strip()
+        customer_email = data.get("customer_email", "").strip()
 
         if not phone_number:
             return jsonify({"success": False, "error": "Phone number is required."}), 400
+        if customer_email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", customer_email):
+            return jsonify({"success": False, "error": "Please enter a valid email address for your receipt."}), 400
 
         # Initiate Daraja STK Push
         charge_amount = int(os.getenv("REPORT_UNLOCK_PRICE_KES", str(REPORT_PRICE)))
@@ -753,7 +812,7 @@ def initiate_payment_endpoint(audit_id):
 
         checkout_id = stk_result.get("checkout_request_id")
 
-        # Save checkout_request_id and phone to the audit report record
+        # Save checkout_request_id, phone, and customer_email to the audit report record
         with get_db_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -761,10 +820,11 @@ def initiate_payment_endpoint(audit_id):
                     UPDATE audit_reports
                     SET mpesa_checkout_id = %s,
                         phone_number = %s,
+                        customer_email = COALESCE(NULLIF(%s, ''), customer_email),
                         updated_at = CURRENT_TIMESTAMP
                     WHERE id = %s::uuid;
                     """,
-                    (checkout_id, phone_number, audit_id)
+                    (checkout_id, phone_number, customer_email, audit_id)
                 )
 
         return jsonify({
@@ -827,6 +887,7 @@ def mpesa_callback():
 
             # Payment verified: unlock report
             receipt_code = receipt or f"MPESA-{datetime.now().strftime('%d%H%M%S')}"
+            paid_audit_id = None
             with get_db_connection() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
@@ -835,20 +896,25 @@ def mpesa_callback():
                         SET is_paid = true,
                             mpesa_receipt_number = %s,
                             updated_at = CURRENT_TIMESTAMP
-                        WHERE mpesa_checkout_id = %s;
+                        WHERE mpesa_checkout_id = %s
+                        RETURNING id;
                         """,
                         (receipt_code, checkout_id)
                     )
+                    row = cur.fetchone()
+                    if row:
+                        paid_audit_id = str(row["id"])
             logger.info("Audit report associated with CheckoutID '%s' marked as PAID (Receipt: %s).", checkout_id, receipt_code)
-            try:
-                with get_db_connection() as conn:
-                    with conn.cursor() as cur:
-                        cur.execute("SELECT id FROM audit_reports WHERE mpesa_checkout_id = %s LIMIT 1;", (checkout_id,))
-                        row = cur.fetchone()
-                        if row:
-                            generate_ondemand_policy_for_audit(str(row["id"]))
-            except Exception as lazy_err:
-                logger.warning("Could not pre-generate on-demand policy in callback: %s", lazy_err)
+            if paid_audit_id:
+                amount_paid = parsed.get("amount") or int(os.getenv("REPORT_UNLOCK_PRICE_KES", str(REPORT_PRICE)))
+                try:
+                    threading.Thread(
+                        target=_post_payment_fulfillment_task,
+                        args=(paid_audit_id, receipt_code, int(round(float(amount_paid)))),
+                        daemon=True,
+                    ).start()
+                except Exception as thread_err:
+                    logger.warning("Could not start post-payment email thread for audit %s: %s", paid_audit_id, thread_err)
         else:
             logger.warning(
                 "M-Pesa payment unsuccessful or cancelled for CheckoutID %s: %s",

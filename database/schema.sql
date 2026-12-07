@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS audit_reports (
     mpesa_checkout_id VARCHAR(100),               -- Daraja CheckoutRequestID for tracking STK push
     mpesa_receipt_number VARCHAR(100),            -- Safaricom transaction code (e.g. 'SHG78291AA')
     phone_number VARCHAR(50),                     -- Phone number prompted for M-Pesa payment
+    customer_email VARCHAR(255),                  -- Customer email address for M-Pesa receipt & PDF delivery
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
