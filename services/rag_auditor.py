@@ -1051,10 +1051,26 @@ def check_bot_wall_or_insufficient_content(text: str, html: str = "") -> Optiona
     return None
 
 
-def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, str]:
+def _has_bot_wall(text: str, html: str = "") -> Optional[str]:
+    """Checks strictly for anti-bot challenge markers without rejecting short/missing policy pages."""
+    combined = f"{text or ''}\n{html or ''}".lower()
+    for marker in BOT_WALL_MARKERS:
+        if marker in combined:
+            return (
+                f"Anti-bot verification detected on this website ('{marker}'). "
+                "Cloud security systems (such as Radware, Cloudflare, or Akamai) blocked automated text extraction. "
+                "To receive an accurate statutory compliance audit, please copy the policy text from your browser "
+                "and paste it directly into the 'Paste Policy' tab, or upload your policy document (.pdf, .docx)."
+            )
+    return None
+
+
+def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, Any]:
     """
     Fetches a business website. If the provided URL is a root or landing page,
     automatically detects and follows the Privacy Policy link or probes common paths.
+    If no privacy policy exists (missing, 404, or < 120 chars), gracefully falls back
+    to scraping the root homepage business context and returns `is_missing_policy: True`.
     
     Args:
         target_url: URL to scrape (e.g., https://example.co.ke or https://example.co.ke/privacy).
@@ -1064,10 +1080,11 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, str]
         Dict with keys:
             - "source_url": Final scraped URL
             - "title": Page title
-            - "text": Clean extracted policy text
+            - "text": Clean extracted policy text (or homepage business context when missing)
+            - "is_missing_policy": True if no valid privacy policy page was found
             
     Raises:
-        ValueError: If URL is invalid, unreachable, or returns insufficient text.
+        ValueError: If URL is invalid, unreachable, or blocked by anti-bot protection.
     """
     if not target_url.startswith(("http://", "https://")):
         target_url = "https://" + target_url
@@ -1088,12 +1105,63 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, str]
         "/privacy-policy/", "/privacy-policy", "/privacy", "/policies/privacy-policy",
         "/privacy-notice", "/data-protection", "/data-privacy-statement", "/data-privacy-statements"
     ]
+    base_origin = f"{parsed.scheme}://{parsed.netloc}/"
+    raw_path = parsed.path.rstrip('/')
+    is_homepage = raw_path in ('', '/index.html', '/index.php', '/home', '/en', '/ke')
+    is_direct_policy = (not is_homepage) and any(
+        k in parsed.path.lower() for k in [
+            "privacy", "data-protection", "privacy-policy", "data-privacy",
+            "data-privacy-statement", "data-privacy-statements"
+        ]
+    )
+
+    def _scrape_homepage_fallback(session_obj, fallback_title: str = "", cached_home_text: str = "") -> Dict[str, Any]:
+        """Scrapes root homepage `/` to capture organization name and Kenyan operational sector."""
+        home_title = fallback_title
+        home_text = cached_home_text
+        home_url = base_origin
+        if not home_text or len(home_text.strip()) < 40:
+            try:
+                home_resp = session_obj.get(base_origin, timeout=min(timeout, 10), allow_redirects=True)
+                if home_resp.status_code == 200:
+                    if home_resp.encoding is None or home_resp.encoding.lower() == 'iso-8859-1':
+                        home_resp.encoding = home_resp.apparent_encoding or 'utf-8'
+                    home_html = home_resp.text.replace("\x00", "")
+                    home_soup = BeautifulSoup(home_html, "html.parser")
+                    home_text = clean_html_text(home_html)
+                    bot_wall = _has_bot_wall(home_text, home_html)
+                    if bot_wall:
+                        raise ValueError(bot_wall)
+                    home_title = _extract_brand_title(home_soup, fallback=fallback_title)
+                    home_url = home_resp.url.replace("\x00", "")
+            except ValueError:
+                raise
+            except Exception as home_err:
+                logger.warning("Root homepage fallback scrape failed for %s: %s", base_origin, home_err)
+
+        context_text = (home_text or "").replace("\x00", "").strip()
+        if not context_text:
+            context_text = f"Website {parsed.netloc} ({home_title or parsed.netloc}) operates online without a published Privacy Policy."
+
+        logger.info(
+            "Missing or empty privacy policy on '%s'; falling back to homepage business context (%d chars).",
+            parsed.netloc, len(context_text)
+        )
+        return {
+            "source_url": home_url,
+            "title": home_title,
+            "text": context_text,
+            "is_missing_policy": True,
+        }
 
     try:
         session = requests.Session()
         session.headers.update(DEFAULT_HEADERS)
         
         response = session.get(target_url, timeout=timeout, allow_redirects=True)
+        if response.status_code == 404 and not is_homepage:
+            logger.info("Direct URL '%s' returned 404; falling back to root homepage '%s' for missing-policy audit.", target_url, base_origin)
+            return _scrape_homepage_fallback(session)
         response.raise_for_status()
         
         if response.encoding is None or response.encoding.lower() == 'iso-8859-1':
@@ -1106,17 +1174,10 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, str]
         og_name = _extract_brand_title(soup)
         page_title = og_name
 
-        # Detect whether the requested URL is a homepage / root domain vs a direct policy page
-        raw_path = parsed.path.rstrip('/')
-        is_homepage = raw_path in ('', '/index.html', '/index.php', '/home', '/en', '/ke')
-        is_direct_policy = (not is_homepage) and any(
-            k in parsed.path.lower() for k in [
-                "privacy", "data-protection", "privacy-policy", "data-privacy",
-                "data-privacy-statement", "data-privacy-statements"
-            ]
-        )
-
         clean_text = clean_html_text(raw_html)
+        bot_wall = _has_bot_wall(clean_text, raw_html)
+        if bot_wall:
+            raise ValueError(bot_wall)
 
         # If it's a homepage or non-policy page, discover and fetch the privacy policy link
         if is_homepage or not is_direct_policy:
@@ -1171,18 +1232,18 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, str]
                         policy_text = clean_html_text(policy_html)
                         bot_err = check_bot_wall_or_insufficient_content(policy_text, policy_html)
 
-                        if not bot_err:
+                        if not bot_err and len(policy_text.strip()) >= 120:
                             final_title = _extract_brand_title(policy_soup, fallback=og_name)
                             return {
                                 "source_url": policy_resp.url.replace("\x00", ""),
                                 "title": final_title,
-                                "text": policy_text.replace("\x00", "")
+                                "text": policy_text.replace("\x00", ""),
+                                "is_missing_policy": False,
                             }
                     except Exception as link_err:
                         logger.warning("Could not fetch discovered privacy link %s: %s", privacy_link, link_err)
 
             # 2. Only probe fallback paths if no anchor link was found or fetch failed
-            base_origin = f"{parsed.scheme}://{parsed.netloc}"
             for probe_path in COMMON_PRIVACY_PATHS:
                 probe_url = urljoin(base_origin, probe_path)
                 if probe_url == response.url:
@@ -1195,25 +1256,26 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, str]
                         probe_html = probe_resp.text.replace("\x00", "")
                         probe_text = clean_html_text(probe_html)
                         bot_err = check_bot_wall_or_insufficient_content(probe_text, probe_html)
-                        if not bot_err:
+                        if not bot_err and len(probe_text.strip()) >= 120:
                             probe_soup = BeautifulSoup(probe_html, "html.parser")
                             final_title = _extract_brand_title(probe_soup, fallback=og_name)
                             logger.info("Successfully discovered privacy policy at probe path: %s", probe_url)
                             return {
                                 "source_url": probe_resp.url.replace("\x00", ""),
                                 "title": final_title,
-                                "text": probe_text.replace("\x00", "")
+                                "text": probe_text.replace("\x00", ""),
+                                "is_missing_policy": False,
                             }
                 except Exception:
                     pass
 
-            # If user submitted a homepage and no privacy policy was found, STOP! Do not audit the homepage!
+            # No valid Privacy Policy page found — gracefully treat as Missing Privacy Notice (0/100)
             if is_homepage:
-                raise ValueError(
-                    f"Could not locate an explicit Privacy Policy on '{parsed.netloc}'. "
-                    f"We scanned the homepage anchor links and checked common paths (/privacy-policy/, /privacy). "
-                    f"Please paste the Privacy Policy text directly into the 'Paste Policy' tab."
-                )
+                return _scrape_homepage_fallback(session, fallback_title=page_title, cached_home_text=clean_text)
+
+        # Direct policy URL with blank/near-empty content (< 120 chars) -> fallback to root homepage
+        if len(clean_text.strip()) < 120:
+            return _scrape_homepage_fallback(session, fallback_title=page_title)
 
         bot_err = check_bot_wall_or_insufficient_content(clean_text, raw_html)
         if bot_err:
@@ -1222,7 +1284,8 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, str]
         return {
             "source_url": response.url.replace("\x00", ""),
             "title": page_title,
-            "text": clean_text.replace("\x00", "")
+            "text": clean_text.replace("\x00", ""),
+            "is_missing_policy": False,
         }
 
     except requests.exceptions.Timeout:
@@ -2005,7 +2068,7 @@ def generate_compliant_policy_with_llm(
 
         system_instruction = (
             "You are a Senior Kenyan Data Protection Legal Drafter specializing in 98–100/100 ODPC statutory compliance.\n"
-            "Your job is to rewrite and upgrade the client's existing privacy policy into a bespoke, production-ready document "
+            "Your job is to rewrite and upgrade the client's existing privacy policy—or draft a complete, original policy from scratch when <original_policy_text> provides homepage context or business intake details with no published privacy policy yet—into a bespoke, production-ready document "
             "fully aligned with the Kenya Data Protection Act, 2019 (DPA 2019) and the Data Protection (General) Regulations, 2021.\n\n"
             f"DETECTED OPERATIONAL SECTOR (PRELIMINARY HINT): {sector_label}\n"
             f"OPERATIONAL PROFILE & SCOPE: {sector_desc}\n\n"
@@ -3660,4 +3723,176 @@ def run_compliance_audit(document_text: str, target_url_or_name: Optional[str] =
         "teaser_summary": teaser_summary,
         "full_report": full_report,
         "compliant_rewrite": fallback_draft
+    }
+
+
+def build_missing_policy_audit(
+    business_context: str,
+    target_url_or_name: Optional[str] = None,
+    explicit_entity_name: str = "",
+    summary_override: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Constructs a standardized 0/100 High/Critical Risk ODPC audit record for organizations
+    that do not yet have a published Privacy Policy (empty/404 /privacy URL or 'Generate New Policy' intake).
+    Stores the business/homepage context so `generate_compliant_policy_with_llm(...)` drafts a full,
+    sector-tailored ODPC-compliant replacement policy PDF upon M-Pesa unlock.
+    """
+    clean_context = (business_context or "").strip()
+    extracted_entity, clean_domain = extract_clean_entity_and_domain(target_url_or_name or "", clean_context)
+    clean_entity = re.sub(r'\s+', ' ', (explicit_entity_name or "").strip() or extracted_entity).strip() or "The Organization"
+
+    sector_info = detect_operational_sector(clean_entity, clean_domain, clean_context, target_url_or_name or "")
+    sector_label = sector_info.get("sector_label", "General Corporate & SME")
+    logger.info(
+        "Missing-policy baseline audit created for '%s' (%s): %s [%s]",
+        clean_entity, clean_domain, sector_label, sector_info.get("sector")
+    )
+
+    primary_email = extract_primary_contact_email(clean_context, clean_domain)
+    fallback_draft = generate_static_policy_draft(clean_entity, clean_domain, primary_email, sector_info)
+
+    violations = [
+        {
+            "id": 1,
+            "title": "Missing Statutory Privacy Notice (Sections 25 & 29)",
+            "severity": "Critical",
+            "citation": "Kenya Data Protection Act, 2019, Sections 25 & 29; Constitution of Kenya, 2010, Article 31(c)–(d)",
+            "explanation": (
+                f"No published Privacy Policy was detected for {clean_entity} ({sector_label}). Under Sections 25 and 29 "
+                "of the Kenya Data Protection Act, 2019, every data controller collecting personal data must inform data subjects "
+                "before collection of its identity, purposes, third-party recipients, cross-border safeguards, and statutory rights. "
+                "Non-compliance exposes the entity to administrative penalties up to KES 5,000,000 or 1% of annual turnover "
+                "(whichever is lower) under Sections 62–63, civil compensation under Section 65, and criminal/director liability "
+                "under Sections 72–73 (up to KES 3,000,000 fine and/or 10 years imprisonment)."
+            ),
+            "recommended_fix": (
+                f"Publish a complete, sector-tailored ODPC-compliant Privacy Policy for {clean_entity} covering Controller Identity "
+                "(Sec 24 & 29), all 8 principles (Sec 25(a)–(h)), lawful bases (Sec 30), and data subject rights."
+            ),
+        },
+        {
+            "id": 2,
+            "title": "Undisclosed Lawful Bases & Consent Conditions",
+            "severity": "Critical",
+            "citation": "Kenya Data Protection Act, 2019, Sections 30(1) & 32",
+            "explanation": (
+                "Without a published privacy notice, data subjects are not informed of the legal basis under Section 30(1) "
+                "(consent, contractual necessity, legal obligation, or legitimate interests) or how to withdraw consent freely under Section 32."
+            ),
+            "recommended_fix": "Map each operational data activity to its exact Section 30(1) lawful basis and explain consent withdrawal clearly.",
+        },
+        {
+            "id": 3,
+            "title": "Absence of Statutory Data Subject Rights & Fulfillment Timelines",
+            "severity": "High",
+            "citation": "Kenya Data Protection Act, 2019, Sections 26, 34–40; Data Protection (General) Regulations, 2021, Regulations 9–13",
+            "explanation": (
+                "Individuals are not informed of their rights to free access within 7 days (Reg 9), rectification/restriction/erasure "
+                "within 14 days (Regs 10–12), objection (Sec 36), automated decision safeguards (Sec 35), and data portability within 30 days (Sec 38 & Reg 13)."
+            ),
+            "recommended_fix": "Add a dedicated Data Subject Rights section detailing statutory timelines and a clear contact channel.",
+        },
+        {
+            "id": 4,
+            "title": "Missing Direct Marketing Opt-In & Zero-Cost Opt-Out",
+            "severity": "High",
+            "citation": "Kenya Data Protection Act, 2019, Section 37; Data Protection (General) Regulations, 2021, Regulations 15–17",
+            "explanation": (
+                "No disclosures exist regarding prior affirmative opt-in consent or cost-free opt-out facilities for commercial communications."
+            ),
+            "recommended_fix": "Specify affirmative opt-in consent and a free opt-out mechanism for promotional messages.",
+        },
+        {
+            "id": 5,
+            "title": "No Published Finite Data Retention Schedule",
+            "severity": "High",
+            "citation": "Kenya Data Protection Act, 2019, Section 39; General Regulations, 2021, Regulation 19; Tax Procedures Act, 2015, Section 23(1)",
+            "explanation": (
+                "No retention periods or disposal protocols are published, including statutory 7-year KRA financial record retention under Section 23(1) of the Tax Procedures Act."
+            ),
+            "recommended_fix": "Publish a concrete retention schedule tailored to your sector and define secure deletion or anonymisation upon expiry.",
+        },
+        {
+            "id": 6,
+            "title": "Missing 72-Hour Data Breach Notification Protocol",
+            "severity": "High",
+            "citation": "Kenya Data Protection Act, 2019, Section 43; Computer Misuse and Cybercrimes Act, 2018, Sections 16 & 40",
+            "explanation": (
+                "No published security safeguards or commitment to report high-risk personal data breaches to the ODPC within 72 hours."
+            ),
+            "recommended_fix": "Document security controls and commit to mandatory 72-hour breach reporting to the ODPC under Section 43.",
+        },
+        {
+            "id": 7,
+            "title": "Unaddressed Cross-Border Cloud Transfer Safeguards",
+            "severity": "High",
+            "citation": "Kenya Data Protection Act, 2019, Sections 48 & 49; General Regulations, 2021, Part VII (Regulations 40–48)",
+            "explanation": (
+                "No disclosure exists for overseas cloud hosting or third-party SaaS processors and the Part VII safeguards protecting transferred data."
+            ),
+            "recommended_fix": "Disclose cross-border hosting safeguards and binding contractual agreements compliant with Section 48 and Part VII (Regs 40–48).",
+        },
+        {
+            "id": 8,
+            "title": "Absence of ODPC Supervisory Authority Complaint Channel",
+            "severity": "Critical",
+            "citation": "Kenya Data Protection Act, 2019, Section 56; Data Protection (Complaints Handling Procedure and Enforcement) Regulations, 2021, Regulation 4",
+            "explanation": (
+                "Data subjects are not notified of their statutory right under Section 56 to lodge complaints with the Office of the Data Protection Commissioner (ODPC)."
+            ),
+            "recommended_fix": (
+                "Include official ODPC complaint contact details: Office of the Data Protection Commissioner (ODPC), Britam Tower, Upper Hill, "
+                "P.O. Box 30057-00100, Nairobi; Email: complaints@odpc.go.ke / info@odpc.go.ke; Tel: +254 796 954 269; Website: www.odpc.go.ke."
+            ),
+        },
+    ]
+
+    core_criteria = [
+        {"key": "data_controller_identity", "name": "Data Controller Identity & DPO / Privacy Contact (Sec 24, 29)", "status": "FAIL", "score": 0, "finding": "No Privacy Policy published; controller identity and privacy contact are absent."},
+        {"key": "lawful_basis_purpose", "name": "Lawful Bases & Explicit Purposes (Sec 30, 32)", "status": "FAIL", "score": 0, "finding": "No published lawful bases or consent conditions."},
+        {"key": "principles_minimisation", "name": "Data Protection Principles & Minimisation (Sec 25)", "status": "FAIL", "score": 0, "finding": "Section 25(a)–(h) principles not published."},
+        {"key": "statutory_data_subject_rights", "name": "Data Subject Rights & Timelines (Sec 26, 34–40; Regs 9–13)", "status": "FAIL", "score": 0, "finding": "Statutory rights and fulfillment timelines not disclosed."},
+        {"key": "direct_marketing_opt_out", "name": "Direct Marketing Opt-In & Opt-Out (Sec 37)", "status": "FAIL", "score": 0, "finding": "No direct marketing consent or opt-out disclosure."},
+        {"key": "retention_schedule", "name": "Finite Data Retention Schedule (Sec 39, Reg 19)", "status": "FAIL", "score": 0, "finding": "No retention schedule or disposal timeframe published."},
+        {"key": "cross_border_transfers", "name": "Cross-Border Transfers & Safeguards (Sec 48, 49; Part VII)", "status": "FAIL", "score": 0, "finding": "No cross-border transfer safeguards disclosed."},
+        {"key": "security_breach_reporting", "name": "Security Safeguards & 72-Hour Breach Notice (Sec 41, 43)", "status": "FAIL", "score": 0, "finding": "No security or 72-hour breach reporting disclosure."},
+        {"key": "children_data_protection", "name": "Children's Data Protection (Sec 33)", "status": "FAIL", "score": 0, "finding": "No Section 33 minor protection or age notice published."},
+        {"key": "odpc_regulatory_recourse", "name": "ODPC Complaints & Recourse (Sec 56, Reg 4)", "status": "FAIL", "score": 0, "finding": "No ODPC supervisory authority complaint channel published."},
+    ]
+
+    executive_summary = summary_override or (
+        f"Missing Privacy Notice (0/100 Critical Risk): No active Privacy Policy was detected for {clean_entity} ({sector_label}). "
+        "Under Sections 25 & 29 of the Kenya Data Protection Act, 2019, operating without a published privacy notice exposes the "
+        "organization to ODPC administrative fines up to KES 5,000,000 or 1% of annual turnover (whichever is lower) under Sections 62–63, "
+        "civil compensation under Section 65, and criminal/director liability under Sections 72–73. Unlock below to generate and download "
+        "your bespoke, sector-tailored ODPC-compliant Privacy Policy."
+    )
+
+    full_report = {
+        "entity_name": clean_entity,
+        "domain": clean_domain,
+        "overall_score": 0,
+        "compliance_score": 0,
+        "risk_level": "High",
+        "executive_summary": executive_summary,
+        "core_criteria": core_criteria,
+        "violations": violations,
+        "gaps": violations,
+        "compliant_policy_draft": fallback_draft,
+        "requires_redraft": True,
+        "is_missing_policy": True,
+        "sector_info": sector_info,
+        "sector": sector_info.get("sector", "general"),
+        "sector_label": sector_label,
+    }
+
+    teaser_summary = create_teaser_summary(full_report)
+    teaser_summary["has_compliant_draft"] = True
+
+    return {
+        "risk_level": "High",
+        "teaser_summary": teaser_summary,
+        "full_report": full_report,
+        "compliant_rewrite": fallback_draft,
     }

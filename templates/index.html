@@ -120,22 +120,27 @@
     <!-- Scanner Container Card -->
     <div class="max-w-3xl mx-auto bg-white rounded-2xl shadow-xl border border-slate-200/80 overflow-hidden mb-16">
 
-        <!-- Scanner Tabs Header (3-in-1: URL, File Upload, Raw Text) -->
-        <div class="flex border-b border-slate-200 bg-slate-50/70 p-1.5 sm:p-2 gap-1.5 sm:gap-2">
+        <!-- Scanner Tabs Header (4-in-1: URL, File Upload, Paste Text, Generate New Policy) -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 border-b border-slate-200 bg-slate-50/70 p-1.5 sm:p-2 gap-1.5 sm:gap-2">
             <button id="tab-url-btn" type="button" onclick="switchTab('url')"
-                class="flex-1 py-3 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition bg-white text-emerald-800 shadow-sm border border-slate-200">
-                <i data-lucide="globe" class="w-4 h-4 text-emerald-600"></i>
+                class="py-3 px-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition bg-white text-emerald-800 shadow-sm border border-slate-200">
+                <i data-lucide="globe" class="w-4 h-4 text-emerald-600 shrink-0"></i>
                 <span>Scan URL</span>
             </button>
             <button id="tab-file-btn" type="button" onclick="switchTab('file')"
-                class="flex-1 py-3 px-3 rounded-xl text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-white/60 flex items-center justify-center gap-1.5 transition">
-                <i data-lucide="upload-cloud" class="w-4 h-4 text-slate-500"></i>
+                class="py-3 px-2.5 rounded-xl text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-white/60 flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="upload-cloud" class="w-4 h-4 text-slate-500 shrink-0"></i>
                 <span>Upload File</span>
             </button>
             <button id="tab-text-btn" type="button" onclick="switchTab('text')"
-                class="flex-1 py-3 px-3 rounded-xl text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-white/60 flex items-center justify-center gap-1.5 transition">
-                <i data-lucide="file-text" class="w-4 h-4 text-slate-500"></i>
+                class="py-3 px-2.5 rounded-xl text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-white/60 flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="file-text" class="w-4 h-4 text-slate-500 shrink-0"></i>
                 <span>Paste Text</span>
+            </button>
+            <button id="tab-scratch-btn" type="button" onclick="switchTab('scratch')"
+                class="py-3 px-2.5 rounded-xl text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-white/60 flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="sparkles" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+                <span>Generate New Policy</span>
             </button>
         </div>
 
@@ -283,12 +288,51 @@
                 </div>
             </div>
 
+            <!-- Generate New Policy From Scratch Tab View -->
+            <div id="scratch-pane" class="space-y-4 hidden">
+                <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-start gap-2.5">
+                    <i data-lucide="sparkles" class="w-4 h-4 text-emerald-700 flex-shrink-0 mt-0.5"></i>
+                    <div>
+                        <span class="font-bold">Launching without a Privacy Policy yet?</span> Tell us a few basics about
+                        your Kenyan business and SeraGuard will build a tailored, ODPC-compliant Privacy Policy ready for
+                        your website under Sections 25 &amp; 29 of the DPA 2019.
+                    </div>
+                </div>
+
+                <div>
+                    <label for="scratch_entity_name" class="block text-sm font-semibold text-slate-800 mb-1.5">
+                        Business / Organization Name <span class="text-red-600">*</span>
+                    </label>
+                    <input type="text" name="scratch_entity_name" id="scratch_entity_name"
+                        placeholder="e.g. Savannah Fresh Logistics Ltd"
+                        class="block w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 text-slate-900 placeholder-slate-400 text-sm">
+                </div>
+
+                <div>
+                    <label for="scratch_location_url" class="block text-sm font-semibold text-slate-800 mb-1.5">
+                        Website URL &amp; Physical Address / Town <span class="text-slate-400 font-normal">(Optional)</span>
+                    </label>
+                    <input type="text" name="scratch_location_url" id="scratch_location_url"
+                        placeholder="e.g. https://savannahfresh.co.ke — Westlands, Nairobi"
+                        class="block w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 text-slate-900 placeholder-slate-400 text-sm">
+                </div>
+
+                <div>
+                    <label for="scratch_data_collected" class="block text-sm font-semibold text-slate-800 mb-1.5">
+                        What data do you collect?
+                    </label>
+                    <textarea name="scratch_data_collected" id="scratch_data_collected" rows="4"
+                        placeholder="e.g. Customer names, phone numbers, delivery addresses, and M-Pesa payments"
+                        class="block w-full p-3.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 text-slate-900 placeholder-slate-400 text-sm font-sans leading-relaxed"></textarea>
+                </div>
+            </div>
+
             <!-- Submit Button -->
             <div class="mt-6 pt-4 border-t border-slate-100">
                 <button type="submit" id="submit-btn"
                     class="w-full py-4 px-6 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-base shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 group">
                     <i data-lucide="shield-alert" class="w-5 h-5 text-emerald-300 group-hover:scale-110 transition"></i>
-                    <span>Run Kenyan ODPC Compliance Audit</span>
+                    <span id="submit-btn-label">Run Kenyan ODPC Compliance Audit</span>
                 </button>
                 <div class="flex items-center justify-center gap-4 mt-3 text-xs text-slate-500">
                     <span class="flex items-center gap-1"><i data-lucide="check"
@@ -452,41 +496,56 @@
 </div>
 
 <script>
-    // Tab Switcher Logic for URL, File, and Text
+    // Tab Switcher Logic for URL, File, Text, and Generate New Policy
     function switchTab(type) {
         const urlBtn = document.getElementById("tab-url-btn");
         const fileBtn = document.getElementById("tab-file-btn");
         const textBtn = document.getElementById("tab-text-btn");
+        const scratchBtn = document.getElementById("tab-scratch-btn");
 
         const urlPane = document.getElementById("url-pane");
         const filePane = document.getElementById("file-pane");
         const textPane = document.getElementById("text-pane");
+        const scratchPane = document.getElementById("scratch-pane");
         const scanTypeInput = document.getElementById("scan_type_input");
+        const submitLabel = document.getElementById("submit-btn-label");
+        const scratchNameInput = document.getElementById("scratch_entity_name");
 
         scanTypeInput.value = type;
 
-        const activeClass = "flex-1 py-3 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition bg-white text-emerald-800 shadow-sm border border-slate-200";
-        const inactiveClass = "flex-1 py-3 px-3 rounded-xl text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-white/60 flex items-center justify-center gap-1.5 transition";
+        const activeClass = "py-3 px-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition bg-white text-emerald-800 shadow-sm border border-slate-200";
+        const inactiveClass = "py-3 px-2.5 rounded-xl text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-white/60 flex items-center justify-center gap-1.5 transition";
 
         // Reset all buttons
         urlBtn.className = inactiveClass;
         fileBtn.className = inactiveClass;
         textBtn.className = inactiveClass;
+        if (scratchBtn) scratchBtn.className = inactiveClass;
 
         // Hide all panes
         urlPane.classList.add("hidden");
         filePane.classList.add("hidden");
         textPane.classList.add("hidden");
+        if (scratchPane) scratchPane.classList.add("hidden");
+        if (scratchNameInput) scratchNameInput.required = false;
 
         if (type === "url") {
             urlBtn.className = activeClass;
             urlPane.classList.remove("hidden");
+            if (submitLabel) submitLabel.innerText = "Run Kenyan ODPC Compliance Audit";
         } else if (type === "file") {
             fileBtn.className = activeClass;
             filePane.classList.remove("hidden");
+            if (submitLabel) submitLabel.innerText = "Run Kenyan ODPC Compliance Audit";
+        } else if (type === "scratch") {
+            if (scratchBtn) scratchBtn.className = activeClass;
+            if (scratchPane) scratchPane.classList.remove("hidden");
+            if (scratchNameInput) scratchNameInput.required = true;
+            if (submitLabel) submitLabel.innerText = "Generate ODPC-Compliant Privacy Policy";
         } else {
             textBtn.className = activeClass;
             textPane.classList.remove("hidden");
+            if (submitLabel) submitLabel.innerText = "Run Kenyan ODPC Compliance Audit";
         }
     }
 

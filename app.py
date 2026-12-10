@@ -22,6 +22,7 @@ from database.connection import get_db_connection, test_connection, init_db
 from services.rag_auditor import (
     scrape_policy_from_url,
     run_compliance_audit,
+    build_missing_policy_audit,
     extract_text_from_file,
     is_terms_of_service,
     check_bot_wall_or_insufficient_content,
@@ -307,13 +308,20 @@ def generate_ondemand_policy_for_audit(audit_id: str) -> Optional[str]:
                 full_report = {}
 
         violations = full_report.get("violations", [])
-        overall_score = full_report.get("overall_score") or full_report.get("compliance_score") or 0
+        overall_score = full_report.get("overall_score")
+        if overall_score is None:
+            overall_score = full_report.get("compliance_score", 0)
         requires_redraft = (overall_score < 95) and (len(violations) > 0)
         if not requires_redraft:
             return None
 
         existing_rewrite = report.get("compliant_rewrite", "")
-        if existing_rewrite and len(existing_rewrite.strip()) > 200 and not existing_rewrite.startswith("# ODPC-COMPLIANT PRIVACY POLICY\n**Governed"):
+        is_static_fallback = (
+            not existing_rewrite
+            or existing_rewrite.startswith("# ODPC-COMPLIANT PRIVACY POLICY\n**Governed")
+            or "Version 3.0 (ODPC Aligned)" in existing_rewrite
+        )
+        if existing_rewrite and len(existing_rewrite.strip()) > 200 and not is_static_fallback:
             return existing_rewrite
 
         raw_text = report.get("raw_input_text", "")
@@ -446,16 +454,27 @@ def run_audit_endpoint():
             target_url = data.get("target_url", "").strip()
             policy_text = data.get("policy_text", "").strip()
             entity_name = data.get("entity_name", "").strip()
+            scratch_entity_name = (data.get("scratch_entity_name") or entity_name or "").strip()
+            scratch_location_url = (data.get("scratch_location_url") or data.get("website_or_location") or "").strip()
+            scratch_data_collected = (data.get("scratch_data_collected") or data.get("data_collected") or "").strip()
         else:
             scan_type = request.form.get("scan_type", "url")
             target_url = request.form.get("target_url", "").strip()
             policy_text = request.form.get("policy_text", "").strip()
-            entity_name = request.form.get("entity_name", "").strip()
+            # Resolve entity_name safely across file/text tabs
+            entity_names = [v.strip() for v in request.form.getlist("entity_name") if v.strip()]
+            entity_name = entity_names[0] if entity_names else ""
+            scratch_entity_name = request.form.get("scratch_entity_name", "").strip()
+            scratch_location_url = request.form.get("scratch_location_url", "").strip()
+            scratch_data_collected = request.form.get("scratch_data_collected", "").strip()
 
         document_text = ""
         source_label = ""
+        is_missing_policy = False
+        missing_summary_override = None
+        explicit_entity_override = ""
 
-        # Option 1: URL Scanner
+        # Option 1: URL Scanner (with graceful missing / empty /privacy fallback)
         if scan_type == "url":
             if not target_url:
                 msg = "Please provide a valid website URL."
@@ -469,13 +488,22 @@ def run_audit_endpoint():
             document_text = scrape_res["text"]
             page_title = (scrape_res.get("title") or "").strip()
             source_label = f"{page_title} | {target_url}" if page_title else target_url
+            is_missing_policy = bool(scrape_res.get("is_missing_policy"))
 
-            bot_err = check_bot_wall_or_insufficient_content(document_text)
-            if bot_err:
-                if request.is_json:
-                    return jsonify({"success": False, "error": bot_err}), 400
-                flash(bot_err, "error")
-                return redirect(url_for("index"))
+            if is_missing_policy:
+                document_text = (
+                    f"MISSING PRIVACY POLICY BASELINE (WEBSITE HOMEPAGE CONTEXT)\n"
+                    f"Website URL: {target_url}\n"
+                    f"Detected Brand / Page Title: {page_title or target_url}\n\n"
+                    f"Homepage Business Context:\n{document_text}"
+                )
+            else:
+                bot_err = check_bot_wall_or_insufficient_content(document_text)
+                if bot_err:
+                    if request.is_json:
+                        return jsonify({"success": False, "error": bot_err}), 400
+                    flash(bot_err, "error")
+                    return redirect(url_for("index"))
 
         # Option 2: File Upload (.pdf, .docx, .txt)
         elif scan_type == "file":
@@ -498,7 +526,34 @@ def run_audit_endpoint():
             document_text, file_title = extract_text_from_file(uploaded_file, uploaded_file.filename)
             source_label = entity_name or file_title or "Uploaded Policy Document"
 
-        # Option 3: Raw Text Paste
+        # Option 3: Generate New Policy From Scratch (No Existing Policy Yet)
+        elif scan_type in ("scratch", "generate"):
+            if not scratch_entity_name:
+                msg = "Please enter your Business or Organization Name to generate a new ODPC-compliant Privacy Policy."
+                if request.is_json:
+                    return jsonify({"success": False, "error": msg}), 400
+                flash(msg, "error")
+                return redirect(url_for("index"))
+
+            is_missing_policy = True
+            explicit_entity_override = scratch_entity_name
+            missing_summary_override = (
+                "No existing privacy notice published — initial ODPC baseline policy generated. "
+                "Unlock below to generate and download your bespoke, sector-tailored Privacy Policy aligned with "
+                "the Kenya Data Protection Act, 2019 and General Regulations, 2021."
+            )
+            url_in_loc = re.search(r"https?://[^\s,;|]+", scratch_location_url)
+            source_label = f"{scratch_entity_name} | {url_in_loc.group(0)}" if url_in_loc else scratch_entity_name
+            entity_name = scratch_entity_name
+            document_text = (
+                "NEW PRIVACY POLICY GENERATION INTAKE (NO EXISTING PRIVACY NOTICE PUBLISHED)\n"
+                f"Business / Organization Name: {scratch_entity_name}\n"
+                f"Website URL & Physical Address / Town: {scratch_location_url or 'Kenya (not specified)'}\n"
+                f"Personal Data Collected & Operational Activities: "
+                f"{scratch_data_collected or 'Standard customer contact inquiries, service delivery records, and payment references.'}\n"
+            )
+
+        # Option 4: Raw Text Paste
         else:
             if not policy_text or len(policy_text.strip()) < 100:
                 msg = "Privacy Policy text must be at least 100 characters to perform a compliance audit."
@@ -510,8 +565,8 @@ def run_audit_endpoint():
             document_text = policy_text.strip()
             source_label = entity_name or "Submitted Policy Document"
 
-        # Guardrail check: detect Terms of Service / Terms & Conditions
-        if is_terms_of_service(document_text):
+        # Guardrail check: detect Terms of Service / Terms & Conditions (skip for missing-policy / generate-new intake)
+        if not is_missing_policy and is_terms_of_service(document_text):
             warning_msg = (
                 "The submitted document appears to be a 'Terms of Service' or 'Terms and Conditions' "
                 "agreement rather than a Privacy Policy. The Kenya Data Protection Act, 2019 regulates "
@@ -543,11 +598,19 @@ def run_audit_endpoint():
                 })
             return redirect(redirect_url)
 
-        # Execute RAG audit against pgvector legal chunks and Kenyan DPA rules
-        audit_result = run_compliance_audit(
-            document_text=document_text,
-            target_url_or_name=source_label
-        )
+        # Execute missing-policy baseline builder OR standard RAG audit
+        if is_missing_policy:
+            audit_result = build_missing_policy_audit(
+                business_context=document_text,
+                target_url_or_name=source_label,
+                explicit_entity_name=explicit_entity_override,
+                summary_override=missing_summary_override,
+            )
+        else:
+            audit_result = run_compliance_audit(
+                document_text=document_text,
+                target_url_or_name=source_label
+            )
 
         clean_entity_name = (
             audit_result.get("full_report", {}).get("entity_name")
@@ -618,7 +681,9 @@ def view_report(audit_id):
         violations_all = full_report.get("violations", [])
         first_violation = violations_all[0] if violations_all else None
 
-        overall_score = full_report.get("overall_score") or full_report.get("compliance_score")
+        overall_score = full_report.get("overall_score")
+        if overall_score is None:
+            overall_score = full_report.get("compliance_score")
         if overall_score is None:
             core_crit = full_report.get("core_criteria")
             if core_crit:
@@ -643,7 +708,12 @@ def view_report(audit_id):
             locked_violations = violations_all[1:] if len(violations_all) > 1 else []
             full_compliant_draft = report.get("compliant_rewrite", "")
             # If paid and bespoke draft has not yet been generated (lazy generation), generate on-demand!
-            if requires_redraft and (not full_compliant_draft or full_compliant_draft.startswith("# ODPC-COMPLIANT PRIVACY POLICY\n**Governed")):
+            is_static_fallback = (
+                not full_compliant_draft
+                or full_compliant_draft.startswith("# ODPC-COMPLIANT PRIVACY POLICY\n**Governed")
+                or "Version 3.0 (ODPC Aligned)" in full_compliant_draft
+            )
+            if requires_redraft and is_static_fallback:
                 bespoke = generate_ondemand_policy_for_audit(audit_id)
                 if bespoke:
                     full_compliant_draft = bespoke
@@ -717,7 +787,7 @@ def download_report_policy(audit_id, file_format):
             return redirect(url_for("view_report", audit_id=audit_id))
 
         policy_text = report.get("compliant_rewrite", "")
-        if not policy_text or policy_text.startswith("# ODPC-COMPLIANT PRIVACY POLICY\n**Governed"):
+        if not policy_text or policy_text.startswith("# ODPC-COMPLIANT PRIVACY POLICY\n**Governed") or "Version 3.0 (ODPC Aligned)" in policy_text:
             bespoke = generate_ondemand_policy_for_audit(audit_id)
             if bespoke:
                 policy_text = bespoke

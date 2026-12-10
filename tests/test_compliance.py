@@ -1347,21 +1347,134 @@ class TestFlaskRoutes(unittest.TestCase):
                 }
             }
 
+            mock_threading = MagicMock()
             with patch.dict(os.environ, {"MPESA_CALLBACK_SECRET": ""}, clear=False), \
                  patch("app.get_db_connection") as mock_db, \
-                 patch("app.threading.Thread") as mock_thread:
+                 patch("app.threading", mock_threading):
                 mock_db.return_value.__enter__.return_value = mock_conn
                 cb_resp = client.post("/api/mpesa/callback", json=callback_body)
                 self.assertEqual(cb_resp.status_code, 200)
                 self.assertEqual(cb_resp.get_json()["ResultCode"], 0)
-                mock_thread.assert_called_once()
-                _, t_kwargs = mock_thread.call_args
+                mock_threading.Thread.assert_called_once()
+                _, t_kwargs = mock_threading.Thread.call_args
                 self.assertTrue(t_kwargs.get("daemon"))
                 self.assertEqual(
                     t_kwargs.get("args"),
                     ("11111111-2222-3333-4444-555555555555", "SHG99999ZZ", 2000)
                 )
-                mock_thread.return_value.start.assert_called_once()
+                mock_threading.Thread.return_value.start.assert_called_once()
+
+    def test_missing_or_empty_privacy_url_falls_back_to_homepage_baseline(self):
+        """Verifies 404 or <120-char /privacy URLs fall back to root homepage and generate a 0/100 Missing Privacy Notice audit."""
+        from services.rag_auditor import scrape_policy_from_url, build_missing_policy_audit
+
+        homepage_html = (
+            "<html><head><title>Nairobi Fresh Mart | Online Grocery Delivery</title></head>"
+            "<body><h1>Nairobi Fresh Mart</h1>"
+            "<p>Order fresh groceries online with same-day courier delivery across Nairobi and instant M-Pesa checkout. "
+            "Add products to your shopping cart and track your dispatch rider.</p></body></html>"
+        )
+        blank_privacy_html = "<html><head><title>Privacy Policy</title></head><body><p>Coming soon.</p></body></html>"
+
+        # Case A: Root URL with no privacy link and all probe paths returning 404
+        def fake_get_404(url, **kwargs):
+            resp = MagicMock()
+            resp.encoding = "utf-8"
+            resp.url = url
+            if url.rstrip("/") == "https://nairobifresh.co.ke":
+                resp.status_code = 200
+                resp.text = homepage_html
+            else:
+                resp.status_code = 404
+                resp.text = "Not Found"
+                resp.raise_for_status.side_effect = Exception("404")
+            return resp
+
+        with patch("services.rag_auditor.is_safe_public_url", return_value=True), \
+             patch("services.rag_auditor.requests.Session.get", side_effect=fake_get_404):
+            res_root = scrape_policy_from_url("https://nairobifresh.co.ke")
+            self.assertTrue(res_root["is_missing_policy"])
+            self.assertEqual(res_root["title"], "Nairobi Fresh Mart")
+            self.assertIn("shopping cart", res_root["text"].lower())
+
+            # Case B: Direct /privacy URL returning 404 falls back to root homepage
+            res_direct_404 = scrape_policy_from_url("https://nairobifresh.co.ke/privacy")
+            self.assertTrue(res_direct_404["is_missing_policy"])
+            self.assertEqual(res_direct_404["title"], "Nairobi Fresh Mart")
+
+        # Case C: Direct /privacy URL returning HTTP 200 with <120 chars falls back to root homepage
+        def fake_get_blank(url, **kwargs):
+            resp = MagicMock()
+            resp.encoding = "utf-8"
+            resp.url = url
+            resp.status_code = 200
+            if url.rstrip("/").endswith("/privacy"):
+                resp.text = blank_privacy_html
+            else:
+                resp.text = homepage_html
+            return resp
+
+        with patch("services.rag_auditor.is_safe_public_url", return_value=True), \
+             patch("services.rag_auditor.requests.Session.get", side_effect=fake_get_blank):
+            res_blank = scrape_policy_from_url("https://nairobifresh.co.ke/privacy")
+            self.assertTrue(res_blank["is_missing_policy"])
+            self.assertEqual(res_blank["title"], "Nairobi Fresh Mart")
+
+        # Verify build_missing_policy_audit builds a 0/100 High/Critical risk report flagging Sec 25 & 29
+        audit = build_missing_policy_audit(res_root["text"], "Nairobi Fresh Mart | https://nairobifresh.co.ke")
+        self.assertEqual(audit["risk_level"], "High")
+        self.assertEqual(audit["full_report"]["overall_score"], 0)
+        self.assertEqual(audit["full_report"]["sector"], "retail")
+        self.assertTrue(audit["full_report"]["requires_redraft"])
+        self.assertIn("Sections 25 & 29", audit["full_report"]["violations"][0]["title"])
+
+    def test_generate_new_policy_from_scratch_tab_and_route(self):
+        """Verifies the 4th 'Generate New Policy' tab renders and creates a 0/100 baseline report ready for M-Pesa unlock."""
+        from app import app
+
+        with app.test_client() as client:
+            # 1. Homepage includes the 4th tab and all 3 inputs
+            home = client.get("/")
+            self.assertEqual(home.status_code, 200)
+            html = home.get_data(as_text=True)
+            self.assertIn('id="tab-scratch-btn"', html)
+            self.assertIn("Generate New Policy", html)
+            self.assertIn('name="scratch_entity_name"', html)
+            self.assertIn('name="scratch_location_url"', html)
+            self.assertIn('name="scratch_data_collected"', html)
+
+            # 2. Missing organization name returns 400
+            err_resp = client.post("/api/audit", json={"scan_type": "scratch", "scratch_entity_name": ""})
+            self.assertEqual(err_resp.status_code, 400)
+
+            # 3. Valid Generate New Policy submission creates 0/100 report with baseline summary
+            captured = {}
+
+            def fake_save(target_url_or_name, raw_input_text, audit_result):
+                captured["target"] = target_url_or_name
+                captured["raw_text"] = raw_input_text
+                captured["audit"] = audit_result
+                return "22222222-3333-4444-5555-666666666666"
+
+            with patch("app.find_recent_cached_audit", return_value=None), \
+                 patch("app.save_audit_report", side_effect=fake_save):
+                ok_resp = client.post(
+                    "/api/audit",
+                    json={
+                        "scan_type": "scratch",
+                        "scratch_entity_name": "Savannah Fresh Logistics Ltd",
+                        "scratch_location_url": "https://savannahfresh.co.ke — Westlands, Nairobi",
+                        "scratch_data_collected": "Customer names, phone numbers, delivery addresses, and M-Pesa payments",
+                    }
+                )
+                self.assertEqual(ok_resp.status_code, 200)
+                body = ok_resp.get_json()
+                self.assertTrue(body["success"])
+                self.assertEqual(body["audit_id"], "22222222-3333-4444-5555-666666666666")
+                self.assertEqual(captured["audit"]["full_report"]["overall_score"], 0)
+                self.assertEqual(captured["audit"]["full_report"]["entity_name"], "Savannah Fresh Logistics Ltd")
+                self.assertIn("No existing privacy notice published", captured["audit"]["full_report"]["executive_summary"])
+                self.assertTrue(captured["audit"]["full_report"]["requires_redraft"])
 
 
 if __name__ == "__main__":
