@@ -173,12 +173,50 @@ class TestLLMGatewayExecution(unittest.TestCase):
         self.assertFalse(issubclass(ValueError, TimeoutException))
 
     def test_groq_reasoning_models_max_tokens_expanded(self):
-        """Verifies Groq reasoning models allocate 8192 tokens to prevent reasoning truncation."""
+        """Verifies Groq reasoning models allocate 8192 tokens and higher-TPM Llama fallbacks are included."""
         chain = self.gateway.get_candidate_chain(input_length=1000)
         groq_targets = [t for t in chain if "groq" in t["provider"]]
+        groq_models = [t["model"] for t in groq_targets]
+        self.assertIn("llama-3.3-70b-versatile", groq_models)
+        self.assertIn("llama-3.1-8b-instant", groq_models)
         for t in groq_targets:
             if "gpt-oss" in t["model"].lower():
                 self.assertEqual(t["max_tokens"], 8192)
+            elif "llama" in t["model"].lower():
+                self.assertIsNone(t.get("reasoning_effort"))
+
+    @patch("openai.OpenAI")
+    def test_groq_413_immediate_failover_to_llama_models(self, mock_openai_cls):
+        """Verifies HTTP 413 Payload Too Large on gpt-oss models immediately fails over to llama-3.3-70b-versatile."""
+        groq_only = LLMGateway(
+            groq_api_key="test-groq-key",
+            gemini_api_key="",
+            groq_base_url="https://api.groq.com/openai/v1",
+        )
+        err_413 = Exception("Error code: 413 - Request too large for model: Limit 8000 TPM, Requested 8171")
+        setattr(err_413, "status_code", 413)
+
+        mock_success = MagicMock()
+        mock_success.choices = [
+            MagicMock(message=MagicMock(content='{"overall_score": 88, "violations": []}'))
+        ]
+
+        mock_client = MagicMock()
+        # Call 1 (gpt-oss-120b) -> 413, Call 2 (gpt-oss-20b) -> 413, Call 3 (llama-3.3-70b-versatile) -> OK
+        mock_client.chat.completions.create.side_effect = [err_413, err_413, mock_success]
+        mock_openai_cls.return_value = mock_client
+
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": ""}, clear=False), \
+             patch("services.rag_auditor.GEMINI_API_KEY", "", create=True):
+            parsed, model_used = groq_only.generate_json(
+                system_prompt="Audit prompt",
+                user_content="Policy: {document_text}",
+                document_text="Privacy clause. " * 200,
+            )
+
+        self.assertEqual(model_used, "llama-3.3-70b-versatile")
+        self.assertEqual(parsed["overall_score"], 88)
+        self.assertEqual(mock_client.chat.completions.create.call_count, 3)
 
 
 if __name__ == "__main__":

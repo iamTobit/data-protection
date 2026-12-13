@@ -736,9 +736,9 @@ class TestRAGAuditor(unittest.TestCase):
         self.assertEqual(call_kwargs["response_format"], {"type": "json_object"})
         user_msg = next(m["content"] for m in call_kwargs["messages"] if m["role"] == "user")
         policy_section = user_msg.split("<policy_text>")[-1].split("</policy_text>")[0].strip()
-        # Full text was passed without condensing
+        # Capped cleanly at 11,500 chars without middle condensing on Gemini
         self.assertNotIn("MIDDLE SECTIONS CONDENSED", policy_section)
-        self.assertEqual(len(policy_section), len(full_text))
+        self.assertEqual(len(policy_section), min(len(full_text), 11500))
 
     @patch("services.rag_auditor.GEMINI_API_KEY", "test-gemini-key")
     @patch("services.rag_auditor.LLM_PROVIDER", "openai")
@@ -784,11 +784,11 @@ class TestRAGAuditor(unittest.TestCase):
         self.assertEqual(call2_kwargs["max_tokens"], 8192)
         self.assertEqual(call2_kwargs["response_format"], {"type": "json_object"})
 
-        # Crucial: verify full 42,000+ chars were passed without any condensing!
+        # Verify capped at 11,500 chars without middle condensing on Gemini
         user_msg = next(m["content"] for m in call2_kwargs["messages"] if m["role"] == "user")
         policy_section = user_msg.split("<policy_text>")[-1].split("</policy_text>")[0].strip()
         self.assertNotIn("MIDDLE SECTIONS CONDENSED", policy_section)
-        self.assertEqual(len(policy_section), len(full_text))
+        self.assertEqual(len(policy_section), min(len(full_text), 11500))
 
     @patch("services.rag_auditor.LLM_API_KEY", "fake-key")
     @patch("openai.OpenAI")

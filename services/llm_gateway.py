@@ -256,16 +256,22 @@ class LLMGateway:
                 "reasoning_effort": "medium" if "gpt-oss" in cfg["groq_model"].lower() else None,
                 "is_gemini": False,
             })
-            if cfg["groq_model"] != "openai/gpt-oss-20b":
-                groq_targets.append({
-                    "provider": "groq/openai-fallback",
-                    "model": "openai/gpt-oss-20b",
-                    "api_key": cfg["groq_key"],
-                    "base_url": cfg["groq_base"],
-                    "max_tokens": 8192,
-                    "reasoning_effort": "low",
-                    "is_gemini": False,
-                })
+            groq_fallbacks = [
+                ("openai/gpt-oss-20b", 8192, "low"),
+                ("llama-3.3-70b-versatile", 4096, None),
+                ("llama-3.1-8b-instant", 4096, None),
+            ]
+            for fb_model, fb_max_tokens, fb_reasoning in groq_fallbacks:
+                if cfg["groq_model"] != fb_model:
+                    groq_targets.append({
+                        "provider": "groq/openai-fallback",
+                        "model": fb_model,
+                        "api_key": cfg["groq_key"],
+                        "base_url": cfg["groq_base"],
+                        "max_tokens": fb_max_tokens,
+                        "reasoning_effort": fb_reasoning,
+                        "is_gemini": False,
+                    })
 
         prefer_gemini = (cfg["provider_pref"] in ["gemini", "google"]) or (
             input_length > 9000 and bool(cfg["gemini_key"])
@@ -319,7 +325,7 @@ class LLMGateway:
                 if is_gemini:
                     doc_slice = document_text[:45000]
                 else:
-                    doc_slice = condense_head_tail(document_text, 6000, 4500)
+                    doc_slice = condense_head_tail(document_text, 4500, 3000)
 
                 if "{document_text}" in user_content:
                     prompt_text = user_content.replace("{document_text}", doc_slice)
@@ -373,10 +379,18 @@ class LLMGateway:
                 )
             except Exception as err:
                 last_err = err
-                logger.warning(
-                    "LLMGateway: Model '%s' (%s) failed during JSON generation (%s). Failing over immediately...",
-                    model_name, provider, err
-                )
+                status_code = getattr(err, "status_code", None)
+                err_str = str(err)
+                if status_code == 413 or "413" in err_str or "request too large" in err_str.lower() or "payload too large" in err_str.lower():
+                    logger.warning(
+                        "LLMGateway: Model '%s' (%s) hit HTTP 413 Payload/TPM limit (%s). Failing over immediately to higher-TPM fallback...",
+                        model_name, provider, err
+                    )
+                else:
+                    logger.warning(
+                        "LLMGateway: Model '%s' (%s) failed during JSON generation (%s). Failing over immediately...",
+                        model_name, provider, err
+                    )
 
         logger.error("LLMGateway: All candidate LLM models failed during JSON generation. Last error: %s", last_err)
         raise last_err or RuntimeError("All candidate LLM models failed during JSON generation.")
@@ -463,10 +477,18 @@ class LLMGateway:
                 )
             except Exception as err:
                 last_err = err
-                logger.warning(
-                    "LLMGateway: Model '%s' (%s) failed during text generation (%s). Failing over immediately...",
-                    model_name, provider, err
-                )
+                status_code = getattr(err, "status_code", None)
+                err_str = str(err)
+                if status_code == 413 or "413" in err_str or "request too large" in err_str.lower() or "payload too large" in err_str.lower():
+                    logger.warning(
+                        "LLMGateway: Model '%s' (%s) hit HTTP 413 Payload/TPM limit during text generation (%s). Failing over immediately...",
+                        model_name, provider, err
+                    )
+                else:
+                    logger.warning(
+                        "LLMGateway: Model '%s' (%s) failed during text generation (%s). Failing over immediately...",
+                        model_name, provider, err
+                    )
 
         logger.error("LLMGateway: All candidate LLM models failed during text generation. Last error: %s", last_err)
         raise last_err or RuntimeError("All candidate LLM models failed during text generation.")
