@@ -192,15 +192,18 @@ class LLMGateway:
             "groq_model": primary_groq_model,
         }
 
-    def _calculate_timeout(self, is_gemini: bool, input_len: int) -> float:
+    def _calculate_timeout(self, is_gemini: bool, input_len: int, is_fallback_gemini: bool = False) -> float:
         """
         Calculates dynamic per-request timeout:
-        - Groq (< threshold): fast 15.0s timeout for rapid failover.
-        - Gemini (< 9k chars): 25.0s.
-        - Gemini (9k-20k chars): 35.0s.
-        - Gemini (>= 20k chars, massive 45k+ doc): 45.0s for complete structured JSON generation.
+        - Groq (any length): fast 15.0s timeout for rapid failover.
+        - Fallback Gemini models (after Groq): fast 15.0s timeout so outages never stall 60+ seconds.
+        - Primary Gemini (< 9k chars): 25.0s.
+        - Primary Gemini (9k-20k chars): 35.0s.
+        - Primary Gemini (>= 20k chars): 45.0s.
         """
         if is_gemini:
+            if is_fallback_gemini:
+                return 15.0
             if input_len >= 20000:
                 return 45.0
             elif input_len >= 9000:
@@ -208,21 +211,17 @@ class LLMGateway:
             return 25.0
         return 15.0
 
-    def get_candidate_chain(self, input_length: int = 0) -> List[Dict[str, Any]]:
+    def get_candidate_chain(self, input_length: int = 0, for_json_audit: bool = False) -> List[Dict[str, Any]]:
         """
-        Builds the ordered list of LLM targets for failover execution.
-        
-        Short/Standard Inputs (input_length <= 9000 chars):
-          1. Groq primary model (default: openai/gpt-oss-120b, max_tokens=8192, reasoning_effort="medium")
-          2. Groq fallback model (openai/gpt-oss-20b, max_tokens=8192, reasoning_effort="low")
-          3. Gemini primary model (gemini-3.5-flash-lite, max_tokens=8192)
-          4. Gemini fallbacks (gemini-3.5-flash, gemini-flash-lite-latest, gemini-3.8-flash)
-        
-        Long Documents (input_length > 9000 chars):
-          1. Gemini 3.5 Flash Lite (primary: sub-5-second generation, 1M context window)
-          2. Gemini 3.5 Flash / Flash Lite Latest / 3.8 Flash (fallbacks)
-          3. Groq primary model (condensed via condense_head_tail)
-          4. Groq fallback model (condensed via condense_head_tail)
+        Builds the ordered list of LLM targets for cross-provider failover execution.
+
+        JSON Compliance Audit / Primary Gemini Cross-Provider Order:
+          1. gemini-3.5-flash-lite       (provider: gemini, primary)
+          2. openai/gpt-oss-120b         (provider: groq/openai, reasoning_effort="medium")
+          3. llama-3.3-70b-versatile     (provider: groq, higher free-tier TPM)
+          4. openai/gpt-oss-20b          (provider: groq/openai-fallback, reasoning_effort="low")
+          5. llama-3.1-8b-instant        (provider: groq)
+          6+. gemini-3.5-flash / gemini-flash-lite-latest / gemini-3.8-flash (provider: gemini, 15s fallback timeout)
         """
         cfg = self._resolve_config()
         targets: List[Dict[str, Any]] = []
@@ -235,7 +234,7 @@ class LLMGateway:
                 if fb not in gm_candidates:
                     gm_candidates.append(fb)
 
-            for gm in gm_candidates:
+            for idx, gm in enumerate(gm_candidates):
                 gemini_targets.append({
                     "provider": "gemini",
                     "model": gm,
@@ -243,6 +242,7 @@ class LLMGateway:
                     "base_url": cfg["gemini_base"],
                     "max_tokens": 8192,
                     "is_gemini": True,
+                    "is_fallback_gemini": idx > 0,
                 })
 
         groq_targets: List[Dict[str, Any]] = []
@@ -257,14 +257,14 @@ class LLMGateway:
                 "is_gemini": False,
             })
             groq_fallbacks = [
-                ("openai/gpt-oss-20b", 8192, "low"),
-                ("llama-3.3-70b-versatile", 4096, None),
-                ("llama-3.1-8b-instant", 4096, None),
+                ("llama-3.3-70b-versatile", "groq", 4096, None),
+                ("openai/gpt-oss-20b", "groq/openai-fallback", 8192, "low"),
+                ("llama-3.1-8b-instant", "groq", 4096, None),
             ]
-            for fb_model, fb_max_tokens, fb_reasoning in groq_fallbacks:
+            for fb_model, fb_provider, fb_max_tokens, fb_reasoning in groq_fallbacks:
                 if cfg["groq_model"] != fb_model:
                     groq_targets.append({
-                        "provider": "groq/openai-fallback",
+                        "provider": fb_provider,
                         "model": fb_model,
                         "api_key": cfg["groq_key"],
                         "base_url": cfg["groq_base"],
@@ -273,16 +273,24 @@ class LLMGateway:
                         "is_gemini": False,
                     })
 
-        prefer_gemini = (cfg["provider_pref"] in ["gemini", "google"]) or (
-            input_length > 9000 and bool(cfg["gemini_key"])
+        primary_gemini = gemini_targets[:1]
+        fallback_gemini = gemini_targets[1:]
+
+        prefer_gemini_first = bool(gemini_targets) and (
+            for_json_audit
+            or cfg["provider_pref"] in ["gemini", "google"]
+            or input_length > 9000
         )
 
-        if prefer_gemini:
-            targets.extend(gemini_targets)
+        if prefer_gemini_first:
+            # Immediate cross-provider failover: #1 Gemini primary -> Groq models -> Fallback Gemini (15s cap)
+            targets.extend(primary_gemini)
             targets.extend(groq_targets)
+            targets.extend(fallback_gemini)
         else:
             targets.extend(groq_targets)
-            targets.extend(gemini_targets)
+            targets.extend(primary_gemini)
+            targets.extend(fallback_gemini)
 
         # Deduplicate targets by (model, base_url)
         seen = set()
@@ -308,7 +316,7 @@ class LLMGateway:
         Returns: (parsed_dict, model_used)
         """
         input_len = len(document_text) if document_text else len(user_content)
-        candidates = self.get_candidate_chain(input_length=input_len)
+        candidates = self.get_candidate_chain(input_length=input_len, for_json_audit=True)
         if not candidates:
             raise ValueError("No LLM API keys configured (set GROQ_API_KEY/LLM_API_KEY or GEMINI_API_KEY).")
 
@@ -318,7 +326,11 @@ class LLMGateway:
             model_name = target["model"]
             provider = target["provider"]
             is_gemini = target.get("is_gemini", False)
-            timeout_sec = self._calculate_timeout(is_gemini, input_len)
+            timeout_sec = self._calculate_timeout(
+                is_gemini,
+                input_len,
+                is_fallback_gemini=target.get("is_fallback_gemini", False),
+            )
 
             # Format input text according to model capacity
             if document_text:
@@ -418,7 +430,11 @@ class LLMGateway:
             model_name = target["model"]
             provider = target["provider"]
             is_gemini = target.get("is_gemini", False)
-            timeout_sec = self._calculate_timeout(is_gemini, input_len)
+            timeout_sec = self._calculate_timeout(
+                is_gemini,
+                input_len,
+                is_fallback_gemini=target.get("is_fallback_gemini", False),
+            )
 
             if document_text:
                 if is_gemini:

@@ -185,9 +185,31 @@ class TestLLMGatewayExecution(unittest.TestCase):
             elif "llama" in t["model"].lower():
                 self.assertIsNone(t.get("reasoning_effort"))
 
+    def test_json_audit_cross_provider_fallback_order_and_timeouts(self):
+        """Verifies exact JSON audit fallback order: #1 Gemini primary -> Groq models -> Fallback Gemini (15s timeout)."""
+        chain = self.gateway.get_candidate_chain(input_length=5000, for_json_audit=True)
+        models = [t["model"] for t in chain]
+        providers = [t["provider"] for t in chain]
+        self.assertEqual(
+            models[:6],
+            [
+                "gemini-3.5-flash-lite",
+                "openai/gpt-oss-120b",
+                "llama-3.3-70b-versatile",
+                "openai/gpt-oss-20b",
+                "llama-3.1-8b-instant",
+                "gemini-3.5-flash",
+            ],
+        )
+        self.assertEqual(providers[:4], ["gemini", "groq/openai", "groq", "groq/openai-fallback"])
+        self.assertEqual(chain[1].get("reasoning_effort"), "medium")
+        # Fallback Gemini models use 15s timeout
+        self.assertTrue(chain[5].get("is_fallback_gemini"))
+        self.assertEqual(self.gateway._calculate_timeout(True, 15000, is_fallback_gemini=True), 15.0)
+
     @patch("openai.OpenAI")
     def test_groq_413_immediate_failover_to_llama_models(self, mock_openai_cls):
-        """Verifies HTTP 413 Payload Too Large on gpt-oss models immediately fails over to llama-3.3-70b-versatile."""
+        """Verifies HTTP 413 Payload Too Large on gpt-oss-120b immediately fails over to llama-3.3-70b-versatile."""
         groq_only = LLMGateway(
             groq_api_key="test-groq-key",
             gemini_api_key="",
@@ -202,8 +224,8 @@ class TestLLMGatewayExecution(unittest.TestCase):
         ]
 
         mock_client = MagicMock()
-        # Call 1 (gpt-oss-120b) -> 413, Call 2 (gpt-oss-20b) -> 413, Call 3 (llama-3.3-70b-versatile) -> OK
-        mock_client.chat.completions.create.side_effect = [err_413, err_413, mock_success]
+        # Call 1 (gpt-oss-120b) -> 413, Call 2 (llama-3.3-70b-versatile) -> OK
+        mock_client.chat.completions.create.side_effect = [err_413, mock_success]
         mock_openai_cls.return_value = mock_client
 
         with patch.dict("os.environ", {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": ""}, clear=False), \
@@ -216,7 +238,7 @@ class TestLLMGatewayExecution(unittest.TestCase):
 
         self.assertEqual(model_used, "llama-3.3-70b-versatile")
         self.assertEqual(parsed["overall_score"], 88)
-        self.assertEqual(mock_client.chat.completions.create.call_count, 3)
+        self.assertEqual(mock_client.chat.completions.create.call_count, 2)
 
 
 if __name__ == "__main__":

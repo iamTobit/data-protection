@@ -778,17 +778,11 @@ class TestRAGAuditor(unittest.TestCase):
         self.assertEqual(call1_kwargs["max_tokens"], 8192)
         self.assertEqual(call1_kwargs["response_format"], {"type": "json_object"})
 
-        # Call 2 was gemini-3.5-flash
+        # Call 2 immediately failed over across providers to Groq primary (openai/gpt-oss-120b)
         call2_kwargs = mock_client.chat.completions.create.call_args_list[1][1]
-        self.assertEqual(call2_kwargs["model"], "gemini-3.5-flash")
+        self.assertEqual(call2_kwargs["model"], "openai/gpt-oss-120b")
         self.assertEqual(call2_kwargs["max_tokens"], 8192)
-        self.assertEqual(call2_kwargs["response_format"], {"type": "json_object"})
-
-        # Verify capped at 11,500 chars without middle condensing on Gemini
-        user_msg = next(m["content"] for m in call2_kwargs["messages"] if m["role"] == "user")
-        policy_section = user_msg.split("<policy_text>")[-1].split("</policy_text>")[0].strip()
-        self.assertNotIn("MIDDLE SECTIONS CONDENSED", policy_section)
-        self.assertEqual(len(policy_section), min(len(full_text), 11500))
+        self.assertEqual(call2_kwargs.get("reasoning_effort"), "medium")
 
     @patch("services.rag_auditor.LLM_API_KEY", "fake-key")
     @patch("openai.OpenAI")
@@ -1049,10 +1043,14 @@ class TestFlaskRoutes(unittest.TestCase):
             long_doc = "A" * 10000
             result, model = gateway.generate_json("System prompt", "User prompt", document_text=long_doc)
             self.assertEqual(result["overall_score"], 80)
+            self.assertEqual(model, "openai/gpt-oss-120b")
             self.assertGreaterEqual(call_count, 2)
-            call_kwargs = mock_openai_cls.call_args[1]
-            self.assertEqual(call_kwargs.get("timeout"), 35.0)
-            self.assertEqual(call_kwargs.get("max_retries"), 0)
+            # Call 1 was primary Gemini (35s), Call 2 immediately failed over to Groq (15s)
+            call1_kwargs = mock_openai_cls.call_args_list[0][1]
+            call2_kwargs = mock_openai_cls.call_args_list[1][1]
+            self.assertEqual(call1_kwargs.get("timeout"), 35.0)
+            self.assertEqual(call2_kwargs.get("timeout"), 15.0)
+            self.assertEqual(call2_kwargs.get("max_retries"), 0)
 
     def test_payment_endpoint_clickwrap_validation(self):
         """Ensures payment initiation strictly rejects requests without accepted_terms."""
