@@ -29,7 +29,7 @@ import docx
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, HRFlowable
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, HRFlowable, Table, TableStyle
 
 from database.connection import get_db_connection
 from services.llm_gateway import (
@@ -3497,7 +3497,7 @@ def generate_policy_pdf(markdown_or_text: str, entity_name: str, audit_id: str) 
         fontSize=9,
         leading=12,
         textColor=colors.HexColor("#4b5563"),
-        spaceAfter=14
+        spaceAfter=8
     )
     h2_style = ParagraphStyle(
         "Heading2Custom",
@@ -3534,12 +3534,65 @@ def generate_policy_pdf(markdown_or_text: str, entity_name: str, audit_id: str) 
         spaceBefore=16
     )
 
+    badge_header_style = ParagraphStyle(
+        "ReadinessBadgeHeader",
+        parent=styles["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=7.5,
+        leading=10,
+        textColor=colors.HexColor("#065f46"),
+        spaceAfter=3
+    )
+    badge_body_style = ParagraphStyle(
+        "ReadinessBadgeBody",
+        parent=styles["Normal"],
+        fontSize=7.5,
+        leading=10.5,
+        textColor=colors.HexColor("#334155"),
+        spaceAfter=2
+    )
+    badge_body_last_style = ParagraphStyle(
+        "ReadinessBadgeBodyLast",
+        parent=badge_body_style,
+        spaceAfter=0
+    )
+
     story = []
 
     # Title & Subtitle Header
     story.append(Paragraph("ODPC-COMPLIANT PRIVACY POLICY", title_style))
     story.append(Paragraph(f"Prepared for <b>{entity_name}</b> &mdash; Audit Ref: {audit_id[:8]}", subtitle_style))
-    story.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#10b981"), spaceAfter=14))
+    story.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#10b981"), spaceAfter=8))
+
+    # Compact Document Readiness & Scope Badge (fits cleanly on Page 1 above Section 1)
+    readiness_badge_content = [
+        Paragraph(
+            "DOCUMENT READINESS DRAFT &bull; KENYA DPA 2019 &amp; 2021 REGULATIONS ALIGNED",
+            badge_header_style,
+        ),
+        Paragraph(
+            "<b>Scope of Assessment:</b> This report evaluates the submitted document only and does not verify "
+            "internal consent records, breach response procedures, DPO appointment, or ODPC registration.",
+            badge_body_style,
+        ),
+        Paragraph(
+            "<b>Adoption Action:</b> Update any [Insert ...] placeholders with your official company "
+            "details &mdash; we recommend a quick review by an Advocate of the High Court of Kenya prior to publication.",
+            badge_body_last_style,
+        ),
+    ]
+    readiness_badge = Table([[readiness_badge_content]], colWidths=[doc.width])
+    readiness_badge.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#a7f3d0")),
+        ("LINEBEFORE", (0, 0), (0, -1), 2.5, colors.HexColor("#059669")),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("LEFTPADDING", (0, 0), (-1, -1), 9),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+    ]))
+    story.append(readiness_badge)
+    story.append(Spacer(1, 8))
 
     # Parse lines and build structured flowables
     for raw_line in markdown_or_text.split("\n"):

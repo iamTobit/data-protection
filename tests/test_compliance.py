@@ -1549,6 +1549,49 @@ class TestFlaskRoutes(unittest.TestCase):
         self.assertIn("next-of-kin", extracted)
         self.assertIn("Next-Gen Health-Care Ltd", extracted)
 
+    def test_document_readiness_scope_badge_in_report_html_and_pdf_page_1(self):
+        """Verifies the compact Document Readiness & Scope Badge renders above Section 1 in HTML and on Page 1 of the PDF."""
+        import io
+        from pathlib import Path
+        from pypdf import PdfReader
+        from services.rag_auditor import generate_policy_pdf
+
+        # 1. Verify HTML template placement & light wording
+        report_html = Path("templates/report.html").read_text(encoding="utf-8")
+        badge_idx = report_html.find('id="document-readiness-badge"')
+        policy_idx = report_html.find('id="policy-content-rendered"')
+        raw_idx = report_html.find('id="policy-content-raw"')
+        self.assertGreater(badge_idx, -1)
+        self.assertGreater(policy_idx, badge_idx)
+        self.assertGreater(raw_idx, policy_idx)
+
+        badge_snippet = report_html[badge_idx:policy_idx]
+        self.assertIn("DOCUMENT READINESS DRAFT", badge_snippet)
+        self.assertIn("KENYA DPA 2019 &amp; 2021 REGULATIONS ALIGNED", badge_snippet)
+        self.assertIn("Scope of Assessment:", badge_snippet)
+        self.assertIn("Adoption Action:", badge_snippet)
+        self.assertIn("we recommend a quick review by an Advocate of", badge_snippet)
+        self.assertNotIn("must", badge_snippet.lower())
+
+        # 2. Verify PDF Page 1 contains BOTH the compact badge AND Section 1
+        sample_policy = (
+            "### 1. Introduction and Data Controller Identity\n"
+            "1.1 Savannah Fresh Ltd is committed to safeguarding personal data in accordance with the Kenya Data Protection Act, 2019.\n\n"
+            "### 2. Principles of Data Protection\n"
+            "2.1 All personal data is processed lawfully, fairly, and transparently under Section 25 of the Act.\n"
+        )
+        pdf_bytes = generate_policy_pdf(sample_policy, "Savannah Fresh Ltd", "11111111-2222-3333-4444-555555555555")
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        page1_text = " ".join((reader.pages[0].extract_text() or "").split())
+
+        self.assertIn("DOCUMENT READINESS DRAFT", page1_text)
+        self.assertIn("KENYA DPA 2019 & 2021 REGULATIONS ALIGNED", page1_text)
+        self.assertIn("Scope of Assessment:", page1_text)
+        self.assertIn("Adoption Action:", page1_text)
+        self.assertIn("we recommend a quick review by an Advocate of the High Court of Kenya", page1_text)
+        self.assertIn("1. Introduction and Data Controller Identity", page1_text)
+        self.assertLess(page1_text.find("DOCUMENT READINESS DRAFT"), page1_text.find("1. Introduction and Data Controller Identity"))
+
 
 if __name__ == "__main__":
     unittest.main()

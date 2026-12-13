@@ -564,6 +564,25 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
 
         <!-- UNLOCKED FULL POLICY DRAFT (Clean Rendered HTML) -->
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-10 mb-6">
+            <!-- Document Readiness & Scope Badge -->
+            <div id="document-readiness-badge"
+                class="mb-6 rounded-xl bg-slate-50/90 border border-emerald-200/80 border-l-4 border-l-emerald-600 px-4 py-3 text-xs text-slate-700 leading-relaxed">
+                <div class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800 mb-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block"></span>
+                    DOCUMENT READINESS DRAFT &bull; KENYA DPA 2019 &amp; 2021 REGULATIONS ALIGNED
+                </div>
+                <p class="mb-1">
+                    <strong class="text-slate-900">Scope of Assessment:</strong> This report evaluates the submitted
+                    document only and does not verify internal consent records, breach response procedures, DPO
+                    appointment, or ODPC registration.
+                </p>
+                <p>
+                    <strong class="text-slate-900">Adoption Action:</strong> Update any
+                    <code class="px-1 py-0.5 rounded bg-slate-200/70 text-slate-800 text-[11px]">[Insert ...]</code>
+                    placeholders with your official company details&mdash;we recommend a quick review by an Advocate of
+                    the High Court of Kenya prior to publication.
+                </p>
+            </div>
             <div class="policy-document" id="policy-content-rendered">
                 {{ compliant_rewrite_html|safe }}
             </div>
