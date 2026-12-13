@@ -1517,6 +1517,38 @@ class TestFlaskRoutes(unittest.TestCase):
         self.assertIn("Section 25(b) of the Data Protection Act, 2019", result)
         self.assertIn("(Section 25(a))", result)
 
+    def test_unicode_non_breaking_hyphens_stripped_before_text_and_pdf_rendering(self):
+        """Verifies \\u2011 and \\u2010 are normalized to ASCII '-' across text sanitizer, ReportLab inline formatter, and PDF output."""
+        import io
+        from pypdf import PdfReader
+        from services.rag_auditor import (
+            strip_markdown_for_text,
+            format_inline_markdown_for_reportlab,
+            generate_policy_pdf,
+        )
+
+        raw = "### 1. Privacy\u2011Compliance & next\u2010of\u2011kin Details\nWe safeguard next\u2011of\u2011kin and opt\u2010out records."
+        clean_txt = strip_markdown_for_text(raw)
+        self.assertNotIn("\u2011", clean_txt)
+        self.assertNotIn("\u2010", clean_txt)
+        self.assertIn("Privacy-Compliance", clean_txt)
+        self.assertIn("next-of-kin", clean_txt)
+        self.assertIn("opt-out", clean_txt)
+
+        rl_fmt = format_inline_markdown_for_reportlab("**Privacy\u2011Compliance** and next\u2010of\u2011kin")
+        self.assertNotIn("\u2011", rl_fmt)
+        self.assertNotIn("\u2010", rl_fmt)
+        self.assertIn("<b>Privacy-Compliance</b>", rl_fmt)
+
+        pdf_bytes = generate_policy_pdf(raw, "Next\u2011Gen Health\u2010Care Ltd", "11111111-2222-3333-4444-555555555555")
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        extracted = "\n".join((p.extract_text() or "") for p in reader.pages)
+        self.assertNotIn("\u2011", extracted)
+        self.assertNotIn("\u2010", extracted)
+        self.assertIn("Privacy-Compliance", extracted)
+        self.assertIn("next-of-kin", extracted)
+        self.assertIn("Next-Gen Health-Care Ltd", extracted)
+
 
 if __name__ == "__main__":
     unittest.main()

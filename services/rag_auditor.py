@@ -2139,7 +2139,7 @@ def generate_compliant_policy_with_llm(
             "   - Under every section, write complete, well-crafted, customer-facing sentences and short explanatory paragraphs using sub-numbered legal clauses (e.g. `1.1`, `1.2`, `2.1`, `2.2`) or structured explanatory bullet points where every item is a full, grammatical commitment.\n"
             "   - Example — NEVER write terse fragments like `- Lawfulness, fairness & transparency (Sec 25(b))`. Instead write full explanatory prose such as: 'We process your personal data lawfully, fairly, and in a transparent manner in accordance with Section 25(b) of the Data Protection Act, 2019, ensuring you always understand why and how your information is handled.'\n"
             "   - Keep statutory citations clean and natural inside the prose (e.g., 'in accordance with Section 25 of the Data Protection Act, 2019' or 'pursuant to Regulation 9 of the Data Protection (General) Regulations, 2021') rather than repeating cramped abbreviations like '(Sec 25(b))' on every bullet fragment.\n"
-            "   - Maintain a crisp target length (~1,200–1,600 words) so all 11 sections and the final legal disclaimer complete cleanly without truncation.\n\n"
+            "   - Keep total output concise and complete at approximately 9,500–11,000 characters across all 11 sections so reasoning tokens never truncate Section 10, Section 11, or the final legal disclaimer.\n\n"
             "6. STRICT BAN ON MARKDOWN TABLES (CRITICAL):\n"
             "   - NEVER output Markdown pipe tables (`| Column | Column |` or `|---|---|`) anywhere in the privacy policy!\n"
             "   - Format structured sections (Controller Details, Categories of Data, Lawful Bases, Retention Schedules, Third-Party Transfers, Data Subject Rights Timelines, and ODPC Contacts) using sub-numbered clauses or structured bold-lead explanatory bullets written in complete sentences, for example:\n"
@@ -2185,6 +2185,9 @@ Generate the complete, customized, sector-aligned replacement Privacy Policy in 
             max_output_tokens=3600,
             document_text=redraft_doc_text
         )
+
+        # Normalize Unicode non-breaking/typographic hyphens (\u2010, \u2011) to standard ASCII '-'
+        redraft = normalize_unicode_hyphens(redraft)
 
         # Clean up all spelling hallucinations like "M-Pay", "M‑Pay" (Unicode non-breaking hyphen), or "mpay"
         unicode_hyphens = r'\-\u2010\u2011\u2012\u2013\u2014\u2212'
@@ -3365,6 +3368,23 @@ def format_policy_html(markdown_text: str) -> str:
     return clean_html
 
 
+def normalize_unicode_hyphens(text: str) -> str:
+    """
+    Replaces Unicode non-breaking hyphens (\u2011) and typographic hyphens (\u2010, \u2012, \u2212)
+    with standard ASCII '-' (and normalizes non-breaking spaces) so ReportLab Helvetica
+    never renders missing-glyph black squares (■) in words like Privacy-Compliance or next-of-kin.
+    """
+    if not text:
+        return ""
+    return (
+        text.replace("\u2011", "-")
+        .replace("\u2010", "-")
+        .replace("\u2012", "-")
+        .replace("\u2212", "-")
+        .replace("\u00a0", " ")
+    )
+
+
 def strip_markdown_for_text(markdown_text: str) -> str:
     """
     Strips raw markdown syntax (#, **, __, etc.) for clean, plain text downloads.
@@ -3372,7 +3392,7 @@ def strip_markdown_for_text(markdown_text: str) -> str:
     """
     if not markdown_text:
         return ""
-    text = markdown_text
+    text = normalize_unicode_hyphens(markdown_text)
 
     # Parse and convert legacy markdown tables into clean bullet lines
     if "|" in text:
@@ -3426,6 +3446,7 @@ def format_inline_markdown_for_reportlab(text: str) -> str:
     """
     if not text:
         return ""
+    text = normalize_unicode_hyphens(text)
     # Strip markdown links [label](url) -> label (url)
     text = re.sub(r'\[(.*?)\]\((.*?)\)', r'\1 (\2)', text)
     # Strip inline code backticks `code` -> code
@@ -3449,6 +3470,8 @@ def generate_policy_pdf(markdown_or_text: str, entity_name: str, audit_id: str) 
     complete with Kenyan ODPC compliance header, styled sections, clean bullet lists,
     and legal disclaimer. Safely converts any legacy markdown tables into clean bullet lines.
     """
+    markdown_or_text = normalize_unicode_hyphens(markdown_or_text or "")
+    entity_name = normalize_unicode_hyphens(entity_name or "Organization")
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,

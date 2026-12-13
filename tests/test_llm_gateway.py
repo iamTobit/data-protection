@@ -240,6 +240,41 @@ class TestLLMGatewayExecution(unittest.TestCase):
         self.assertEqual(parsed["overall_score"], 88)
         self.assertEqual(mock_client.chat.completions.create.call_count, 2)
 
+    @patch("openai.OpenAI")
+    def test_generate_text_uses_16384_max_tokens_for_gpt_oss_120b_and_llama_70b(self, mock_openai_cls):
+        """Verifies generate_text allocates max_tokens=16384 on openai/gpt-oss-120b and llama-3.3-70b-versatile."""
+        groq_only = LLMGateway(
+            groq_api_key="test-groq-key",
+            gemini_api_key="",
+            groq_base_url="https://api.groq.com/openai/v1",
+        )
+        err_primary = Exception("temporary error")
+        mock_success = MagicMock()
+        mock_success.choices = [MagicMock(message=MagicMock(content="# Full 11-Section Privacy Policy"))]
+
+        mock_client = MagicMock()
+        # Call 1 (openai/gpt-oss-120b) fails -> Call 2 (llama-3.3-70b-versatile) succeeds
+        mock_client.chat.completions.create.side_effect = [err_primary, mock_success]
+        mock_openai_cls.return_value = mock_client
+
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": ""}, clear=False), \
+             patch("services.rag_auditor.GEMINI_API_KEY", "", create=True):
+            text, model_used = groq_only.generate_text(
+                system_prompt="Legal drafter",
+                user_content="Draft policy: {document_text}",
+                max_output_tokens=3600,
+                document_text="Short business context",
+            )
+
+        self.assertEqual(model_used, "llama-3.3-70b-versatile")
+        self.assertIn("Full 11-Section Privacy Policy", text)
+        call1_kwargs = mock_client.chat.completions.create.call_args_list[0][1]
+        call2_kwargs = mock_client.chat.completions.create.call_args_list[1][1]
+        self.assertEqual(call1_kwargs["model"], "openai/gpt-oss-120b")
+        self.assertEqual(call1_kwargs["max_tokens"], 16384)
+        self.assertEqual(call2_kwargs["model"], "llama-3.3-70b-versatile")
+        self.assertEqual(call2_kwargs["max_tokens"], 16384)
+
 
 if __name__ == "__main__":
     unittest.main()

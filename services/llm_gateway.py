@@ -449,6 +449,14 @@ class LLMGateway:
             else:
                 prompt_text = user_content
 
+            model_lower = model_name.lower()
+            if "gpt-oss-120b" in model_lower or "llama-3.3-70b-versatile" in model_lower:
+                effective_max_tokens = max(max_output_tokens, 16384)
+            elif is_gemini:
+                effective_max_tokens = max(max_output_tokens, 8192)
+            else:
+                effective_max_tokens = max_output_tokens
+
             create_params: Dict[str, Any] = {
                 "model": model_name,
                 "messages": [
@@ -456,7 +464,7 @@ class LLMGateway:
                     {"role": "user", "content": prompt_text}
                 ],
                 "temperature": 0.0,
-                "max_tokens": 8192 if is_gemini else max_output_tokens
+                "max_tokens": effective_max_tokens
             }
             if not is_gemini and target.get("reasoning_effort"):
                 create_params["reasoning_effort"] = target["reasoning_effort"]
