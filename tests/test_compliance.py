@@ -1474,6 +1474,49 @@ class TestFlaskRoutes(unittest.TestCase):
                 self.assertIn("No existing privacy notice published", captured["audit"]["full_report"]["executive_summary"])
                 self.assertTrue(captured["audit"]["full_report"]["requires_redraft"])
 
+    @patch("services.rag_auditor.get_candidate_llm_targets", return_value=[{"model": "mock-model"}])
+    @patch("services.rag_auditor.LLM_PROVIDER", "openai")
+    def test_generate_compliant_policy_narrative_prose_and_unicode_mpesa_sanitization(self, _mock_targets):
+        """Verifies narrative prose drafting instructions and Unicode non-breaking hyphen M‑Pay -> M-Pesa sanitization."""
+        from services.rag_auditor import generate_compliant_policy_with_llm
+
+        captured_prompts = {}
+        mock_gw = MagicMock()
+
+        def fake_generate_text(system_prompt, user_content, max_output_tokens=3600, document_text=""):
+            captured_prompts["system"] = system_prompt
+            captured_prompts["max_tokens"] = max_output_tokens
+            # Simulate model returning Unicode non-breaking hyphen M‑Pay, mpay, and natural Section 25 prose
+            draft = (
+                "# Privacy Policy — Savannah Fresh Ltd\n\n"
+                "### 1. Controller Identity & Scope\n"
+                "1.1 Savannah Fresh Ltd processes payments via M\u2011Pay and mpay alongside bank transfers. "
+                "We process your personal data lawfully, fairly, and in a transparent manner in accordance with "
+                "Section 25(b) of the Data Protection Act, 2019, and also correct malformed (25 a) references. "
+                + ("Additional compliant narrative clause explaining data subject rights under Kenyan law. " * 6)
+            )
+            return draft, "mock-model"
+
+        mock_gw.generate_text.side_effect = fake_generate_text
+
+        with patch("services.rag_auditor.get_llm_gateway", return_value=mock_gw):
+            result = generate_compliant_policy_with_llm(
+                document_text="Savannah Fresh Ltd operates in Nairobi, Kenya.",
+                entity_name="Savannah Fresh Ltd",
+                domain="savannahfresh.co.ke",
+                violations=[{"severity": "High", "title": "Missing Sec 25", "citation": "DPA 2019", "recommended_fix": "Add Sec 25"}],
+                legal_chunks=[],
+                fallback_draft="fallback",
+            )
+
+        self.assertIn("NARRATIVE PROSE OVER BARE BULLETS", captured_prompts["system"])
+        self.assertEqual(captured_prompts["max_tokens"], 3600)
+        self.assertNotIn("M\u2011Pay", result)
+        self.assertNotIn("mpay", result.lower())
+        self.assertIn("M-Pesa", result)
+        self.assertIn("Section 25(b) of the Data Protection Act, 2019", result)
+        self.assertIn("(Section 25(a))", result)
+
 
 if __name__ == "__main__":
     unittest.main()
