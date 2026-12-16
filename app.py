@@ -473,6 +473,7 @@ def run_audit_endpoint():
         is_missing_policy = False
         missing_summary_override = None
         explicit_entity_override = ""
+        homepage_metadata = ""
 
         # Option 1: URL Scanner (with graceful missing / empty /privacy fallback)
         if scan_type == "url":
@@ -489,6 +490,7 @@ def run_audit_endpoint():
             page_title = (scrape_res.get("title") or "").strip()
             source_label = f"{page_title} | {target_url}" if page_title else target_url
             is_missing_policy = bool(scrape_res.get("is_missing_policy"))
+            homepage_metadata = (scrape_res.get("homepage_metadata") or "").strip()
 
             if is_missing_policy:
                 document_text = (
@@ -605,11 +607,13 @@ def run_audit_endpoint():
                 target_url_or_name=source_label,
                 explicit_entity_name=explicit_entity_override,
                 summary_override=missing_summary_override,
+                homepage_metadata=homepage_metadata,
             )
         else:
             audit_result = run_compliance_audit(
                 document_text=document_text,
-                target_url_or_name=source_label
+                target_url_or_name=source_label,
+                homepage_metadata=homepage_metadata,
             )
 
         clean_entity_name = (

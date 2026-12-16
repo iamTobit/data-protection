@@ -585,11 +585,38 @@ def _extract_verified_contacts(full_text: str) -> Dict[str, Any]:
 # Sector Detection & Operational Profiling
 # -------------------------------------------------------------------------
 
+def _extract_homepage_metadata(soup: Optional[BeautifulSoup]) -> str:
+    """Extracts root homepage <title>, <meta name='description'>, and main <h1> headings for sector classification."""
+    if not soup:
+        return ""
+    parts: List[str] = []
+    if soup.title and soup.title.string:
+        t = re.sub(r"\s+", " ", soup.title.string).strip()
+        if t:
+            parts.append(f"Title: {t[:180]}")
+    for attrs in ({"name": re.compile(r"^description$", re.I)}, {"property": "og:description"}):
+        meta = soup.find("meta", attrs=attrs)
+        if meta and meta.get("content"):
+            d = re.sub(r"\s+", " ", str(meta["content"])).strip()
+            if d and d not in " ".join(parts):
+                parts.append(f"Description: {d[:300]}")
+                break
+    h1_texts: List[str] = []
+    for h1 in soup.find_all("h1")[:3]:
+        txt = re.sub(r"\s+", " ", h1.get_text(" ", strip=True)).strip()
+        if txt and len(txt) >= 3 and txt not in h1_texts:
+            h1_texts.append(txt[:140])
+    if h1_texts:
+        parts.append("Headings: " + " | ".join(h1_texts))
+    return " ; ".join(parts)
+
+
 def detect_operational_sector(
     entity_name: str = "",
     domain: str = "",
     policy_text: str = "",
-    target_url: str = ""
+    target_url: str = "",
+    homepage_metadata: str = ""
 ) -> Dict[str, Any]:
     """
     Classifies the organization into its real operational sector based on
@@ -605,7 +632,11 @@ def detect_operational_sector(
         has_health_data, has_credit_scoring, has_ecommerce
     """
     sample_text = (policy_text[:6000] if policy_text else "").lower()
-    combined_meta = f"{entity_name} {domain} {target_url}".lower()
+    # Prioritize root homepage metadata (<title>, <meta name="description">, <h1>) + entity/domain over policy body
+    homepage_meta = f"{entity_name} {domain} {homepage_metadata}".lower()
+    # Strip generic '/legal' or '/privacy' URL path segments so URL paths never trigger Law Firm classification
+    safe_url_host = urlparse(target_url).netloc.lower() if target_url and "://" in target_url else ""
+    combined_meta = f"{homepage_meta} {safe_url_host}".strip()
 
     # Sector Indicators & Keyword Dictionaries
     indicators = {
@@ -665,27 +696,45 @@ def detect_operational_sector(
                 "rider", "dispatch", "returns", "refund", "warranty", "products", "merchandise",
                 "buyer", "seller", "lipa pole pole", "shopping cart", "add to cart"
             ]
+        },
+        "real_estate": {
+            "meta_keywords": [
+                "real estate", "realestate", "property", "properties", "valuation", "valuers",
+                "valuer", "estate agent", "estate agents", "lettings", "property management",
+                "realtor", "land surveyor", "surveyors", "apartments", "housing", "homes",
+                "commercial space", "mortgage", "hospitality", "hotel", "resort", "lodge",
+                "tours", "safari", "travel", "airlines", "construction", "developers"
+            ],
+            "text_keywords": [
+                "property valuation", "property management", "tenancy", "landlord", "tenant",
+                "rental", "lease agreement", "real estate", "hotel booking", "guest check-in"
+            ]
         }
     }
 
-    scores = {"education": 0, "healthcare": 0, "fintech": 0, "retail": 0}
+    scores = {"education": 0, "healthcare": 0, "fintech": 0, "retail": 0, "real_estate": 0}
+    meta_scores = {"education": 0, "healthcare": 0, "fintech": 0, "retail": 0, "real_estate": 0}
 
     for sec, data in indicators.items():
-        # Metadata matches carry strong weight (5 pts each)
+        # Homepage metadata + entity/domain matches carry primary weight (6 pts each)
         for kw in data["meta_keywords"]:
             if kw in combined_meta:
-                scores[sec] += 5
-        # Body text matches carry 1 pt each
+                scores[sec] += 6
+                meta_scores[sec] += 6
+        # Policy body text matches carry secondary weight (1 pt each)
         for kw in data["text_keywords"]:
             if kw in sample_text:
                 scores[sec] += 1
 
     top_sector = "general"
     max_score = 0
-    for sec, sc in scores.items():
-        if sc > max_score and sc >= 3:
-            max_score = sc
-            top_sector = sec
+    if max(meta_scores.values()) >= 6:
+        top_sector = max(meta_scores, key=lambda s: (meta_scores[s], scores[s]))
+    else:
+        for sec, sc in scores.items():
+            if sc > max_score and sc >= 3:
+                max_score = sc
+                top_sector = sec
 
     # Priority override for Healthcare Subsidiaries (e.g. Equity Afya vs Equity Bank)
     healthcare_priority_kws = ["afya", "clinic", "hospital", "medical", "pharmacy", "patient", "clinical"]
@@ -714,9 +763,19 @@ def detect_operational_sector(
         top_sector = "general"
 
     # Additional contextual flags
+    # NEVER classify as a Law Firm from privacy-policy legal jargon or '/legal' URL paths;
+    # require explicit law-practice commercial identity in entity name, domain, or homepage metadata.
+    law_firm_meta_markers = [
+        "advocate", "advocates", "law firm", "law office", "law chambers", "chambers",
+        "attorney", "attorneys", "solicitor", "solicitors", "legal practice", "lawyers",
+        "bowmanslaw", "oraro", "anjarwalla", "kaplanstratton"
+    ]
     is_law_firm = (
-        any(k in combined_meta for k in ["advocate", "advocates", "law firm", "legal", "chambers", "attorney", "solicitor", "llp"]) or
-        any(k in sample_text for k in ["advocate", "advocates", "law firm", "legal practice", "legal services", "advocates act", "conveyancing", "litigation", "arbitration"])
+        top_sector == "general"
+        and (
+            any(k in homepage_meta for k in law_firm_meta_markers)
+            or bool(re.search(r"\blaw\b", f"{entity_name} {domain}".lower()))
+        )
     )
     has_minors = (
         top_sector == "education" or
@@ -742,6 +801,7 @@ def detect_operational_sector(
         "healthcare": "Focus strictly on patient intake, medical history, clinical/diagnostic records (Section 44 Sensitive Health Data), SHA/insurance billing, next-of-kin emergency contacts, and MOH statutory medical records retention (7–10+ years). No marketing newsletters or e-commerce carts.",
         "retail": "Focus strictly on customer orders, delivery addresses, dispatch riders/couriers, payment references (M-Pesa/card), returns/warranties, and cart cookies. No medical diagnoses or loan underwriting.",
         "fintech": "Focus strictly on KYC verification (National ID, KRA PIN), mobile money statements, credit/loan appraisal (Section 35 Automated Profiling safeguards), next-of-kin/guarantors, and 7-year financial record-keeping (SASRA/CBK/KRA). No academic grading or hospital clinical files.",
+        "real_estate": "Focus strictly on property inquiries, valuation assignments, tenancy/lease administration, client KYC/billing, guest bookings, and property management records. Do NOT treat as a law firm or include court litigation / Advocates Act retention unless the entity is a law firm.",
         "general": "Focus strictly on client inquiries, service contracts, billing, and website analytics. Keep it lean, clean, and professional."
     }
 
@@ -750,6 +810,7 @@ def detect_operational_sector(
         "healthcare": "Healthcare & Medical",
         "retail": "E-Commerce & Retail",
         "fintech": "Telecommunications & Fintech",
+        "real_estate": "Hospitality, Travel & Real Estate",
         "general": "General Corporate & SME"
     }
 
@@ -761,6 +822,7 @@ def detect_operational_sector(
         "sector": top_sector,
         "sector_label": labels.get(top_sector, labels["general"]),
         "sector_description": descriptions.get(top_sector, descriptions["general"]),
+        "homepage_metadata": homepage_metadata,
         "scores": scores,
         "is_law_firm": is_law_firm,
         "has_minors": has_minors,
@@ -1115,10 +1177,31 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, Any]
         ]
     )
 
-    def _scrape_homepage_fallback(session_obj, fallback_title: str = "", cached_home_text: str = "") -> Dict[str, Any]:
+    def _fetch_root_homepage_metadata(session_obj) -> str:
+        """Best-effort lightweight fetch of root homepage <title>, <meta description>, and <h1> headings."""
+        try:
+            if not is_safe_public_url(base_origin):
+                return ""
+            h_resp = session_obj.get(base_origin, timeout=min(timeout, 5), allow_redirects=True)
+            if h_resp.status_code == 200:
+                if h_resp.encoding is None or h_resp.encoding.lower() == 'iso-8859-1':
+                    h_resp.encoding = h_resp.apparent_encoding or 'utf-8'
+                h_soup = BeautifulSoup(h_resp.text.replace("\x00", ""), "html.parser")
+                return _extract_homepage_metadata(h_soup)
+        except Exception:
+            pass
+        return ""
+
+    def _scrape_homepage_fallback(
+        session_obj,
+        fallback_title: str = "",
+        cached_home_text: str = "",
+        cached_home_meta: str = "",
+    ) -> Dict[str, Any]:
         """Scrapes root homepage `/` to capture organization name and Kenyan operational sector."""
         home_title = fallback_title
         home_text = cached_home_text
+        home_meta = cached_home_meta
         home_url = base_origin
         if not home_text or len(home_text.strip()) < 40:
             try:
@@ -1133,6 +1216,7 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, Any]
                     if bot_wall:
                         raise ValueError(bot_wall)
                     home_title = _extract_brand_title(home_soup, fallback=fallback_title)
+                    home_meta = _extract_homepage_metadata(home_soup) or home_meta
                     home_url = home_resp.url.replace("\x00", "")
             except ValueError:
                 raise
@@ -1151,6 +1235,7 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, Any]
             "source_url": home_url,
             "title": home_title,
             "text": context_text,
+            "homepage_metadata": home_meta,
             "is_missing_policy": True,
         }
 
@@ -1173,6 +1258,7 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, Any]
         # Extract real organization name from og:site_name or clean <title>
         og_name = _extract_brand_title(soup)
         page_title = og_name
+        homepage_metadata = _extract_homepage_metadata(soup) if (is_homepage or not is_direct_policy) else ""
 
         clean_text = clean_html_text(raw_html)
         bot_wall = _has_bot_wall(clean_text, raw_html)
@@ -1238,6 +1324,7 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, Any]
                                 "source_url": policy_resp.url.replace("\x00", ""),
                                 "title": final_title,
                                 "text": policy_text.replace("\x00", ""),
+                                "homepage_metadata": homepage_metadata,
                                 "is_missing_policy": False,
                             }
                     except Exception as link_err:
@@ -1264,6 +1351,7 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, Any]
                                 "source_url": probe_resp.url.replace("\x00", ""),
                                 "title": final_title,
                                 "text": probe_text.replace("\x00", ""),
+                                "homepage_metadata": homepage_metadata,
                                 "is_missing_policy": False,
                             }
                 except Exception:
@@ -1271,7 +1359,12 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, Any]
 
             # No valid Privacy Policy page found — gracefully treat as Missing Privacy Notice (0/100)
             if is_homepage:
-                return _scrape_homepage_fallback(session, fallback_title=page_title, cached_home_text=clean_text)
+                return _scrape_homepage_fallback(
+                    session,
+                    fallback_title=page_title,
+                    cached_home_text=clean_text,
+                    cached_home_meta=homepage_metadata,
+                )
 
         # Direct policy URL with blank/near-empty content (< 120 chars) -> fallback to root homepage
         if len(clean_text.strip()) < 120:
@@ -1281,10 +1374,14 @@ def scrape_policy_from_url(target_url: str, timeout: int = 15) -> Dict[str, Any]
         if bot_err:
             raise ValueError(bot_err)
 
+        if not homepage_metadata:
+            homepage_metadata = _fetch_root_homepage_metadata(session)
+
         return {
             "source_url": response.url.replace("\x00", ""),
             "title": page_title,
             "text": clean_text.replace("\x00", ""),
+            "homepage_metadata": homepage_metadata,
             "is_missing_policy": False,
         }
 
@@ -1628,7 +1725,9 @@ Choose the single closest match from these 10 Kenyan sectors:
 - NGO, Non-Profit & Public Sector (e.g., charities, foundations, humanitarian agencies, government bodies)
 - General Corporate & SME (default fallback for any business that does not clearly fit the categories above)
 
-CRITICAL RULE: NEVER label an organization as "Education & Training" merely because its policy mentions staff training, internships, employee development, or survey questions about education level. If uncertain, default to "General Corporate & SME".
+CRITICAL RULES:
+- NEVER label an organization as "Education & Training" merely because its policy mentions staff training, internships, employee development, or survey questions about education level.
+- Do NOT classify an entity as a Law Firm or Legal Practice merely because its privacy policy contains legal terms, statutory citations, or references to lawyers/advocates. Determine the sector strictly from the commercial products or services advertised on the organization's homepage. If uncertain, default to "General Corporate & SME".
 
 Evaluate ONLY what this organization genuinely does and never penalize for absent cross-sector features:
 - EDUCATION & TRAINING (Universities / Colleges / Schools / Academies):
@@ -1792,9 +1891,12 @@ def _audit_with_llm(
         for chunk in top_chunks
     ]) if top_chunks else "Standard Kenyan Data Protection Act 2019 provisions."
 
+    homepage_meta = (sector_info.get("homepage_metadata") or "").strip()
+    homepage_meta_line = f"Root Homepage Metadata (<title>, <meta description>, <h1>): {homepage_meta}\n" if homepage_meta else ""
+
     user_prompt_template = f"""Target Entity / Business Name: {entity_name}
 Target Domain / Hostname: {domain or "N/A"}
-Detected Operational Sector: {sector_label}
+{homepage_meta_line}Detected Operational Sector: {sector_label}
 Sector Focus & Boundaries: {sector_desc}
 
 RELEVANT KENYAN STATUTORY CHUNKS RETRIEVED FROM ODPC DATABASE:
@@ -2099,9 +2201,9 @@ def generate_compliant_policy_with_llm(
             "- Technology & SaaS (e.g., software companies, web hosting, IT agencies, cloud platforms)\n"
             "- NGO, Non-Profit & Public Sector (e.g., charities, foundations, humanitarian agencies, government bodies)\n"
             "- General Corporate & SME (default fallback for any business that does not clearly fit the categories above)\n\n"
-            "CRITICAL OVERRIDE RULE: Even if the preliminary detected sector indicates 'Education', NEVER label or draft for an "
-            "organization as 'Education & Training' merely because its policy mentions staff training, internships, employee development, "
-            "or survey questions about education level. If uncertain, default to 'General Corporate & SME'.\n\n"
+            "CRITICAL OVERRIDE RULES:\n"
+            "- Even if the preliminary detected sector indicates 'Education', NEVER label or draft for an organization as 'Education & Training' merely because its policy mentions staff training, internships, employee development, or survey questions about education level.\n"
+            "- Do NOT classify an entity as a Law Firm or Legal Practice merely because its privacy policy contains legal terms, statutory citations, or references to lawyers/advocates. Determine the sector strictly from the commercial products or services advertised on the organization's homepage. If uncertain, default to 'General Corporate & SME'.\n\n"
             "2. TAILORED POLICY REDRAFTING & NOMENCLATURE:\n"
             "Draft a complete, ODPC-compliant replacement Privacy Policy tailored specifically to the detected sector above, "
             "using accurate Kenyan terminology:\n"
@@ -2173,9 +2275,11 @@ def generate_compliant_policy_with_llm(
             "*Legal Disclaimer: This privacy notice is an AI-assisted compliance readiness instrument aligned with the Kenya Data Protection Act, 2019, and does not constitute formal legal advice or representation under the Advocates Act (Cap 16, Laws of Kenya).*"
         ).format(entity_name=entity_name, domain=domain, contact_email=contact_email)
 
+        homepage_meta = (sector_info.get("homepage_metadata") or "").strip() if sector_info else ""
+        homepage_meta_line = f"Root Homepage Metadata: {homepage_meta}\n" if homepage_meta else ""
         user_content = f"""Business Name: {entity_name}
 Official Clean Domain: {domain}
-Operational Sector: {sector_label}
+{homepage_meta_line}Operational Sector: {sector_label}
 
 {verified_contacts_block}IDENTIFIED STATUTORY GAPS TO REMEDY:
 {violations_summary}
@@ -3709,7 +3813,11 @@ def generate_policy_pdf(markdown_or_text: str, entity_name: str, audit_id: str) 
     return pdf_bytes
 
 
-def run_compliance_audit(document_text: str, target_url_or_name: Optional[str] = None) -> Dict[str, Any]:
+def run_compliance_audit(
+    document_text: str,
+    target_url_or_name: Optional[str] = None,
+    homepage_metadata: str = "",
+) -> Dict[str, Any]:
     """
     Runs the full Kenyan ODPC compliance audit pipeline:
     1. Vector similarity search against legal_chunks using pgvector.
@@ -3737,7 +3845,13 @@ def run_compliance_audit(document_text: str, target_url_or_name: Optional[str] =
     clean_entity = re.sub(r'\s+', ' ', clean_entity).strip()
 
     # Context-Aware Sector Profiling
-    sector_info = detect_operational_sector(clean_entity, clean_domain, clean_text, target_url_or_name or "")
+    sector_info = detect_operational_sector(
+        clean_entity,
+        clean_domain,
+        clean_text,
+        target_url_or_name or "",
+        homepage_metadata=homepage_metadata,
+    )
     logger.info("Operational Sector detected for '%s' (%s): %s [%s]", clean_entity, clean_domain, sector_info["sector_label"], sector_info["sector"])
 
     # 1. Retrieve statutory legal chunks via pgvector (KEPT INTACT)
@@ -3826,6 +3940,7 @@ def build_missing_policy_audit(
     target_url_or_name: Optional[str] = None,
     explicit_entity_name: str = "",
     summary_override: Optional[str] = None,
+    homepage_metadata: str = "",
 ) -> Dict[str, Any]:
     """
     Constructs a standardized 0/100 High/Critical Risk ODPC audit record for organizations
@@ -3837,7 +3952,13 @@ def build_missing_policy_audit(
     extracted_entity, clean_domain = extract_clean_entity_and_domain(target_url_or_name or "", clean_context)
     clean_entity = re.sub(r'\s+', ' ', (explicit_entity_name or "").strip() or extracted_entity).strip() or "The Organization"
 
-    sector_info = detect_operational_sector(clean_entity, clean_domain, clean_context, target_url_or_name or "")
+    sector_info = detect_operational_sector(
+        clean_entity,
+        clean_domain,
+        clean_context,
+        target_url_or_name or "",
+        homepage_metadata=homepage_metadata,
+    )
     sector_label = sector_info.get("sector_label", "General Corporate & SME")
     logger.info(
         "Missing-policy baseline audit created for '%s' (%s): %s [%s]",

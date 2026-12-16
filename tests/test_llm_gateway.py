@@ -173,12 +173,12 @@ class TestLLMGatewayExecution(unittest.TestCase):
         self.assertFalse(issubclass(ValueError, TimeoutException))
 
     def test_groq_reasoning_models_max_tokens_expanded(self):
-        """Verifies Groq reasoning models allocate 8192 tokens and higher-TPM Llama fallbacks are included."""
+        """Verifies Groq reasoning models allocate 8192 tokens and dead llama-3.3-70b-versatile is removed."""
         chain = self.gateway.get_candidate_chain(input_length=1000)
         groq_targets = [t for t in chain if "groq" in t["provider"]]
         groq_models = [t["model"] for t in groq_targets]
-        self.assertIn("llama-3.3-70b-versatile", groq_models)
-        self.assertIn("llama-3.1-8b-instant", groq_models)
+        self.assertNotIn("llama-3.3-70b-versatile", groq_models)
+        self.assertEqual(groq_models, ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.1-8b-instant"])
         for t in groq_targets:
             if "gpt-oss" in t["model"].lower():
                 self.assertEqual(t["max_tokens"], 8192)
@@ -186,30 +186,29 @@ class TestLLMGatewayExecution(unittest.TestCase):
                 self.assertIsNone(t.get("reasoning_effort"))
 
     def test_json_audit_cross_provider_fallback_order_and_timeouts(self):
-        """Verifies exact JSON audit fallback order: #1 Gemini primary -> Groq models -> Fallback Gemini (15s timeout)."""
+        """Verifies exact JSON audit fallback order: #1 Gemini primary -> Groq (no dead 70b) -> Fallback Gemini (15s timeout)."""
         chain = self.gateway.get_candidate_chain(input_length=5000, for_json_audit=True)
         models = [t["model"] for t in chain]
         providers = [t["provider"] for t in chain]
         self.assertEqual(
-            models[:6],
+            models[:5],
             [
                 "gemini-3.5-flash-lite",
                 "openai/gpt-oss-120b",
-                "llama-3.3-70b-versatile",
                 "openai/gpt-oss-20b",
                 "llama-3.1-8b-instant",
                 "gemini-3.5-flash",
             ],
         )
-        self.assertEqual(providers[:4], ["gemini", "groq/openai", "groq", "groq/openai-fallback"])
+        self.assertEqual(providers[:4], ["gemini", "groq/openai", "groq/openai-fallback", "groq"])
         self.assertEqual(chain[1].get("reasoning_effort"), "medium")
         # Fallback Gemini models use 15s timeout
-        self.assertTrue(chain[5].get("is_fallback_gemini"))
+        self.assertTrue(chain[4].get("is_fallback_gemini"))
         self.assertEqual(self.gateway._calculate_timeout(True, 15000, is_fallback_gemini=True), 15.0)
 
     @patch("openai.OpenAI")
-    def test_groq_413_immediate_failover_to_llama_models(self, mock_openai_cls):
-        """Verifies HTTP 413 Payload Too Large on gpt-oss-120b immediately fails over to llama-3.3-70b-versatile."""
+    def test_groq_413_immediate_failover_to_gpt_oss_20b(self, mock_openai_cls):
+        """Verifies HTTP 413 Payload Too Large on gpt-oss-120b fails over directly to openai/gpt-oss-20b."""
         groq_only = LLMGateway(
             groq_api_key="test-groq-key",
             gemini_api_key="",
@@ -224,7 +223,7 @@ class TestLLMGatewayExecution(unittest.TestCase):
         ]
 
         mock_client = MagicMock()
-        # Call 1 (gpt-oss-120b) -> 413, Call 2 (llama-3.3-70b-versatile) -> OK
+        # Call 1 (gpt-oss-120b) -> 413, Call 2 (openai/gpt-oss-20b) -> OK
         mock_client.chat.completions.create.side_effect = [err_413, mock_success]
         mock_openai_cls.return_value = mock_client
 
@@ -236,25 +235,55 @@ class TestLLMGatewayExecution(unittest.TestCase):
                 document_text="Privacy clause. " * 200,
             )
 
-        self.assertEqual(model_used, "llama-3.3-70b-versatile")
+        self.assertEqual(model_used, "openai/gpt-oss-20b")
         self.assertEqual(parsed["overall_score"], 88)
         self.assertEqual(mock_client.chat.completions.create.call_count, 2)
 
     @patch("openai.OpenAI")
-    def test_generate_text_uses_16384_max_tokens_for_gpt_oss_120b_and_llama_70b(self, mock_openai_cls):
-        """Verifies generate_text allocates max_tokens=16384 on openai/gpt-oss-120b and llama-3.3-70b-versatile."""
+    def test_generate_text_prioritizes_gemini_first_and_falls_back_to_groq_on_503(self, mock_openai_cls):
+        """Verifies bespoke redraft text generation calls gemini-3.5-flash-lite first, failing over to Groq on 503."""
+        err_503 = Exception("Error code: 503 - Service Unavailable")
+        setattr(err_503, "status_code", 503)
+
+        mock_success = MagicMock()
+        mock_success.choices = [MagicMock(message=MagicMock(content="# Full 11-Section Privacy Policy"))]
+
+        mock_client = MagicMock()
+        # Call 1 (gemini-3.5-flash-lite) -> 503, Call 2 (openai/gpt-oss-120b) -> OK
+        mock_client.chat.completions.create.side_effect = [err_503, mock_success]
+        mock_openai_cls.return_value = mock_client
+
+        text, model_used = self.gateway.generate_text(
+            system_prompt="Legal drafter",
+            user_content="Draft policy: {document_text}",
+            max_output_tokens=3600,
+            document_text="Short business context",
+        )
+
+        self.assertEqual(model_used, "openai/gpt-oss-120b")
+        self.assertIn("Full 11-Section Privacy Policy", text)
+        call1_kwargs = mock_client.chat.completions.create.call_args_list[0][1]
+        call2_kwargs = mock_client.chat.completions.create.call_args_list[1][1]
+        self.assertEqual(call1_kwargs["model"], "gemini-3.5-flash-lite")
+        self.assertEqual(call1_kwargs["max_tokens"], 8192)
+        self.assertEqual(call2_kwargs["model"], "openai/gpt-oss-120b")
+        self.assertEqual(call2_kwargs["max_tokens"], 16384)
+
+    @patch("openai.OpenAI")
+    def test_generate_text_groq_skips_dead_llama_70b_directly_to_gpt_oss_20b(self, mock_openai_cls):
+        """Verifies Groq-only text generation fails over directly from gpt-oss-120b to gpt-oss-20b (no dead 70b)."""
         groq_only = LLMGateway(
             groq_api_key="test-groq-key",
             gemini_api_key="",
             groq_base_url="https://api.groq.com/openai/v1",
         )
-        err_primary = Exception("temporary error")
+        err_413 = Exception("Error code: 413 - Request too large")
+        setattr(err_413, "status_code", 413)
         mock_success = MagicMock()
         mock_success.choices = [MagicMock(message=MagicMock(content="# Full 11-Section Privacy Policy"))]
 
         mock_client = MagicMock()
-        # Call 1 (openai/gpt-oss-120b) fails -> Call 2 (llama-3.3-70b-versatile) succeeds
-        mock_client.chat.completions.create.side_effect = [err_primary, mock_success]
+        mock_client.chat.completions.create.side_effect = [err_413, mock_success]
         mock_openai_cls.return_value = mock_client
 
         with patch.dict("os.environ", {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": ""}, clear=False), \
@@ -266,14 +295,13 @@ class TestLLMGatewayExecution(unittest.TestCase):
                 document_text="Short business context",
             )
 
-        self.assertEqual(model_used, "llama-3.3-70b-versatile")
+        self.assertEqual(model_used, "openai/gpt-oss-20b")
         self.assertIn("Full 11-Section Privacy Policy", text)
         call1_kwargs = mock_client.chat.completions.create.call_args_list[0][1]
         call2_kwargs = mock_client.chat.completions.create.call_args_list[1][1]
         self.assertEqual(call1_kwargs["model"], "openai/gpt-oss-120b")
         self.assertEqual(call1_kwargs["max_tokens"], 16384)
-        self.assertEqual(call2_kwargs["model"], "llama-3.3-70b-versatile")
-        self.assertEqual(call2_kwargs["max_tokens"], 16384)
+        self.assertEqual(call2_kwargs["model"], "openai/gpt-oss-20b")
 
 
 if __name__ == "__main__":

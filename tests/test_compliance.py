@@ -1695,6 +1695,73 @@ class TestFlaskRoutes(unittest.TestCase):
         for key in ('"risk_level"', '"overall_score"', '"core_criteria"', '"executive_summary"', '"violations"'):
             self.assertIn(key, SYSTEM_PROMPT)
 
+    def test_sector_detection_prioritizes_homepage_metadata_and_prevents_law_firm_misclassification(self):
+        """Verifies Real Estate & Valuation firms are NOT misclassified as Law Firms due to privacy-policy legal jargon."""
+        from services.rag_auditor import detect_operational_sector, scrape_policy_from_url, SYSTEM_PROMPT
+
+        # 1. Policy body loaded with legal jargon + /legal/privacy URL path, but root homepage is Real Estate & Valuation
+        policy_with_legal_jargon = (
+            "This Privacy Policy complies with statutory legal obligations, conveyancing disclosures, "
+            "arbitration procedures, and advice from external advocates and legal services counsel under the Advocates Act."
+        )
+        homepage_meta = (
+            "Title: Crystal Valuers & Property Managers Kenya ; "
+            "Description: Leading Real Estate Valuation, Lettings & Property Management firm in Nairobi ; "
+            "Headings: Commercial & Residential Property Valuations"
+        )
+        sec = detect_operational_sector(
+            entity_name="Crystal Valuers LLP",
+            domain="crystalvaluers.co.ke",
+            policy_text=policy_with_legal_jargon,
+            target_url="https://crystalvaluers.co.ke/legal/privacy-policy",
+            homepage_metadata=homepage_meta,
+        )
+        self.assertFalse(sec["is_law_firm"])
+        self.assertEqual(sec["sector"], "real_estate")
+        self.assertEqual(sec["sector_label"], "Hospitality, Travel & Real Estate")
+
+        # 2. General SME with legal jargon in its privacy policy is NOT misclassified as a Law Firm
+        sme_sec = detect_operational_sector(
+            entity_name="Savannah Solar Solutions Ltd",
+            domain="savannahsolar.co.ke",
+            policy_text=policy_with_legal_jargon,
+            target_url="https://savannahsolar.co.ke/legal/privacy",
+            homepage_metadata="Title: Savannah Solar | Clean Energy & Inverters Kenya ; Headings: Solar Installations",
+        )
+        self.assertFalse(sme_sec["is_law_firm"])
+        self.assertEqual(sme_sec["sector_label"], "General Corporate & SME")
+
+        # 3. Direct /privacy-policy URL scrape still fetches root homepage metadata (<title>, <meta description>, <h1>)
+        root_html = (
+            "<html><head>"
+            "<title>Apex Valuers Kenya - Real Estate Valuation</title>"
+            "<meta name='description' content='Trusted property valuation and real estate management in Nairobi.'>"
+            "</head><body><h1>Property Valuations &amp; Estate Management</h1></body></html>"
+        )
+        policy_html = (
+            "<html><head><title>Privacy Policy | Apex Valuers</title></head><body><main>"
+            + ("We handle legal obligations, conveyancing records, and customer privacy under Kenya DPA 2019. " * 6)
+            + "</main></body></html>"
+        )
+
+        def fake_get(url, **kwargs):
+            resp = MagicMock()
+            resp.encoding = "utf-8"
+            resp.url = url
+            resp.status_code = 200
+            resp.text = policy_html if "privacy-policy" in url else root_html
+            return resp
+
+        with patch("services.rag_auditor.is_safe_public_url", return_value=True), \
+             patch("services.rag_auditor.requests.Session.get", side_effect=fake_get):
+            scraped = scrape_policy_from_url("https://apexvaluers.co.ke/privacy-policy")
+
+        self.assertIn("Real Estate Valuation", scraped.get("homepage_metadata", ""))
+        self.assertIn("Property Valuations & Estate Management", scraped.get("homepage_metadata", ""))
+
+        # 4. SYSTEM_PROMPT includes the explicit anti-Law-Firm-misclassification rule
+        self.assertIn("Do NOT classify an entity as a Law Firm or Legal Practice merely because its privacy policy contains legal terms", SYSTEM_PROMPT)
+
 
 if __name__ == "__main__":
     unittest.main()

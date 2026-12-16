@@ -211,17 +211,21 @@ class LLMGateway:
             return 25.0
         return 15.0
 
-    def get_candidate_chain(self, input_length: int = 0, for_json_audit: bool = False) -> List[Dict[str, Any]]:
+    def get_candidate_chain(
+        self,
+        input_length: int = 0,
+        for_json_audit: bool = False,
+        prefer_gemini: bool = False,
+    ) -> List[Dict[str, Any]]:
         """
         Builds the ordered list of LLM targets for cross-provider failover execution.
 
-        JSON Compliance Audit / Primary Gemini Cross-Provider Order:
+        JSON Compliance Audit & Bespoke Policy Redraft Cross-Provider Order:
           1. gemini-3.5-flash-lite       (provider: gemini, primary)
           2. openai/gpt-oss-120b         (provider: groq/openai, reasoning_effort="medium")
-          3. llama-3.3-70b-versatile     (provider: groq, higher free-tier TPM)
-          4. openai/gpt-oss-20b          (provider: groq/openai-fallback, reasoning_effort="low")
-          5. llama-3.1-8b-instant        (provider: groq)
-          6+. gemini-3.5-flash / gemini-flash-lite-latest / gemini-3.8-flash (provider: gemini, 15s fallback timeout)
+          3. openai/gpt-oss-20b          (provider: groq/openai-fallback, reasoning_effort="low")
+          4. llama-3.1-8b-instant        (provider: groq)
+          5+. gemini-3.5-flash / gemini-flash-lite-latest / gemini-3.8-flash (provider: gemini, 15s fallback timeout)
         """
         cfg = self._resolve_config()
         targets: List[Dict[str, Any]] = []
@@ -257,7 +261,6 @@ class LLMGateway:
                 "is_gemini": False,
             })
             groq_fallbacks = [
-                ("llama-3.3-70b-versatile", "groq", 4096, None),
                 ("openai/gpt-oss-20b", "groq/openai-fallback", 8192, "low"),
                 ("llama-3.1-8b-instant", "groq", 4096, None),
             ]
@@ -277,7 +280,8 @@ class LLMGateway:
         fallback_gemini = gemini_targets[1:]
 
         prefer_gemini_first = bool(gemini_targets) and (
-            for_json_audit
+            prefer_gemini
+            or for_json_audit
             or cfg["provider_pref"] in ["gemini", "google"]
             or input_length > 9000
         )
@@ -412,15 +416,18 @@ class LLMGateway:
         system_prompt: str,
         user_content: str,
         max_output_tokens: int = 2800,
-        document_text: str = ""
+        document_text: str = "",
+        prefer_gemini: bool = True,
     ) -> Tuple[str, str]:
         """
         Executes markdown/text generation with multi-provider failover.
+        Prioritizes Gemini (gemini-3.5-flash-lite) first by default so on-demand policy
+        redrafts avoid Groq's 8,000 TPM (HTTP 413) ceiling right after an audit run.
         Gemini uses max_tokens=8192; Groq uses max_output_tokens.
         Returns: (clean_markdown_text, model_used)
         """
         input_len = len(document_text) if document_text else len(user_content)
-        candidates = self.get_candidate_chain(input_length=input_len)
+        candidates = self.get_candidate_chain(input_length=input_len, prefer_gemini=prefer_gemini)
         if not candidates:
             raise ValueError("No LLM API keys configured (set GROQ_API_KEY/LLM_API_KEY or GEMINI_API_KEY).")
 
@@ -450,7 +457,7 @@ class LLMGateway:
                 prompt_text = user_content
 
             model_lower = model_name.lower()
-            if "gpt-oss-120b" in model_lower or "llama-3.3-70b-versatile" in model_lower:
+            if "gpt-oss-120b" in model_lower:
                 effective_max_tokens = max(max_output_tokens, 16384)
             elif is_gemini:
                 effective_max_tokens = max(max_output_tokens, 8192)
