@@ -1592,6 +1592,94 @@ class TestFlaskRoutes(unittest.TestCase):
         self.assertIn("1. Introduction and Data Controller Identity", page1_text)
         self.assertLess(page1_text.find("DOCUMENT READINESS DRAFT"), page1_text.find("1. Introduction and Data Controller Identity"))
 
+    def test_report_page_trust_and_conversion_refinements(self):
+        """Verifies all 5 report UX/conversion refinements across unpaid & paid report renders."""
+        from app import app
+
+        base_report = {
+            "id": "99999999-8888-7777-6666-555555555555",
+            "target_url_or_name": "https://digisoft.co.ke/privacy",
+            "risk_level": "High",
+            "is_paid": False,
+            "mpesa_receipt_number": None,
+            "compliant_rewrite": "### 1. Introduction\nDigisoft Solutions complies with DPA 2019.",
+            "full_report": {
+                "entity_name": "Digisoft Solutions",
+                "overall_score": 12,
+                "projected_score": 96,
+                "requires_redraft": True,
+                "executive_summary": "Multiple statutory omissions detected under Kenya DPA 2019.",
+                "violations": [
+                    {
+                        "id": 1,
+                        "severity": "Critical",
+                        "title": "Missing ODPC Complaint Channel",
+                        "citation": "Kenya DPA 2019, Section 56",
+                        "explanation": "Policy omits ODPC complaint details.",
+                        "recommended_fix": "Add complaints@odpc.go.ke recourse.",
+                    },
+                    {
+                        "id": 2,
+                        "severity": "High",
+                        "title": "Missing 72-Hour Breach Notification",
+                        "citation": "Kenya DPA 2019, Section 43",
+                        "explanation": "No 72-hour breach reporting clause.",
+                        "recommended_fix": "Commit to 72-hour ODPC notification.",
+                    },
+                ],
+            },
+        }
+
+        with app.test_client() as client:
+            # 1. Unpaid preview state
+            with patch("app.fetch_audit_report", return_value=base_report):
+                resp = client.get("/report/99999999-8888-7777-6666-555555555555")
+                self.assertEqual(resp.status_code, 200)
+                html = resp.get_data(as_text=True)
+
+                # (1) Readable emails protected from Cloudflare obfuscation
+                self.assertNotIn("[email protected]", html.lower())
+                self.assertIn("<!--email_off-->", html)
+                self.assertIn('href="mailto:support@seraguard.co.ke"', html)
+                self.assertIn('href="mailto:complaints@odpc.go.ke"', html)
+
+                # (2) Technical embedding badge removed from header
+                self.assertNotIn("BAAI/bge-small-en-v1.5 (384d)", html)
+
+                # (3) STK Push waiting box is empty/hidden by default and stored in <template>
+                self.assertIn('id="mpesa-checkout-card"', html)
+                self.assertIn('<div id="mpesa-waiting-view" class="hidden text-center py-6" hidden style="display: none;"></div>', html)
+                self.assertIn('<template id="mpesa-waiting-template">', html)
+                self.assertIn("isValidSafaricomPhone", html)
+
+                # (4) Personalized visible Clause 1 teaser includes entity name
+                teaser_start = html.find('id="personalized-policy-teaser"')
+                teaser_end = html.find("<!-- Blurred Clauses 2-11", teaser_start)
+                self.assertGreater(teaser_start, -1)
+                self.assertGreater(teaser_end, teaser_start)
+                teaser_block = html[teaser_start:teaser_end]
+                self.assertIn("Digisoft Solutions", teaser_block)
+                self.assertNotIn("blur-locked-text", teaser_block)
+
+                # (5) Sticky conversion bar shows Risk Score + smooth-scroll CTA
+                sticky_start = html.find('id="sticky-conversion-bar"')
+                self.assertGreater(sticky_start, -1)
+                sticky_block = html[sticky_start:sticky_start + 1400]
+                self.assertIn("High Risk: 12/100", sticky_block)
+                self.assertIn("Unlock Full Report &amp; Policy", sticky_block)
+                self.assertIn("scrollToMpesaCheckout()", sticky_block)
+
+            # 2. Paid unlocked state hides paywall checkout card & sticky conversion bar
+            paid_report = dict(base_report, is_paid=True, mpesa_receipt_number="SHG88888AA")
+            with patch("app.fetch_audit_report", return_value=paid_report):
+                paid_resp = client.get("/report/99999999-8888-7777-6666-555555555555")
+                self.assertEqual(paid_resp.status_code, 200)
+                paid_html = paid_resp.get_data(as_text=True)
+                self.assertIn('id="document-readiness-badge"', paid_html)
+                self.assertIn('id="policy-content-rendered"', paid_html)
+                self.assertNotIn('id="sticky-conversion-bar"', paid_html)
+                self.assertNotIn('id="mpesa-checkout-card"', paid_html)
+
 
 if __name__ == "__main__":
     unittest.main()

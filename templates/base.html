@@ -114,11 +114,6 @@
                     class="hidden xl:inline-flex text-sm font-medium text-slate-600 hover:text-emerald-700 transition">
                     FAQ
                 </a>
-                <div
-                    class="hidden sm:flex items-center text-xs bg-slate-100 text-slate-600 px-3 py-1.5 rounded-md border border-slate-200">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500 mr-2"></span>
-                    <span>BAAI/bge-small-en-v1.5 (384d)</span>
-                </div>
             </nav>
         </div>
     </header>
@@ -163,16 +158,22 @@
                     <div class="space-y-1.5 text-xs text-slate-400">
                         <div class="flex items-center space-x-2">
                             <span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
+                            <!--email_off-->
                             <span>Direct Support: <a href="mailto:support@seraguard.co.ke"
+                                    data-email-u="support" data-email-d="seraguard.co.ke"
                                     class="text-emerald-400 hover:underline">support@seraguard.co.ke</a> &bull;
                                 WhatsApp: <a href="https://wa.me/{{ support_phone_wa }}" target="_blank"
                                     class="text-emerald-400 hover:underline">{{ support_phone_formatted }} ({{
                                     support_phone_raw }})</a></span>
+                            <!--/email_off-->
                         </div>
                         <div class="flex items-center space-x-2">
                             <span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
+                            <!--email_off-->
                             <span>Official ODPC Recourse: <a href="mailto:complaints@odpc.go.ke"
+                                    data-email-u="complaints" data-email-d="odpc.go.ke"
                                     class="text-emerald-400 hover:underline">complaints@odpc.go.ke</a></span>
+                            <!--/email_off-->
                         </div>
                     </div>
                 </div>
@@ -223,6 +224,19 @@
     <script>
         // Initialize Lucide icons
         lucide.createIcons();
+
+        // Safeguard readable mailto: links if an upstream proxy obfuscates email addresses
+        document.querySelectorAll("a[data-email-u][data-email-d]").forEach((el) => {
+            const addr = `${el.dataset.emailU}@${el.dataset.emailD}`;
+            const href = el.getAttribute("href") || "";
+            if (!href || href.includes("/cdn-cgi/l/email-protection")) {
+                el.setAttribute("href", `mailto:${addr}`);
+            }
+            const txt = (el.textContent || "").toLowerCase();
+            if (txt.includes("email") && txt.includes("protected")) {
+                el.textContent = addr;
+            }
+        });
     </script>
     {% block extra_scripts %}{% endblock %}
 </body>

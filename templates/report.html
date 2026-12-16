@@ -1,7 +1,8 @@
 {% extends "base.html" %}
+{% set entity_label = target_display_name or (full_report.entity_name if full_report is defined and full_report else report.target_url_or_name) %}
+{% set show_paywall = (not is_paid) and requires_redraft and (overall_score < 95) and (all_violations|length > 0) %}
 
-{% block title %}ODPC Compliance Assessment: {{ target_display_name or (full_report.entity_name if full_report is
-defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Risk) | SeraGuard{% endblock %}
+{% block title %}ODPC Compliance Assessment: {{ entity_label }} ({{ risk_level }} Risk) | SeraGuard{% endblock %}
 
 {% block meta_robots %}<!-- Prevent public search engine indexing of private organization compliance findings -->
 <meta name="robots" content="noindex, nofollow">{% endblock %}
@@ -131,7 +132,8 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
 {% endblock %}
 
 {% block content %}
-<div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+<!--email_off-->
+<div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 {% if show_paywall %}pb-28{% endif %}">
 
     <!-- Back Navigation & Actions -->
     <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-6">
@@ -330,7 +332,7 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
             </div>
 
             {% if requires_redraft and not is_paid and all_violations|length > 0 %}
-            <button onclick="openMpesaModal()"
+            <button onclick="scrollToMpesaCheckout()"
                 class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-sm hover:shadow transition flex items-center gap-1.5">
                 <i data-lucide="unlock" class="w-3.5 h-3.5 text-emerald-300"></i>
                 <span>Unlock All (KES {{ report_price_formatted }})</span>
@@ -474,7 +476,7 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
                     Uncover specific legal explanations, direct marketing flaws, cloud data transfer exposure, and
                     concrete drafting remedies.
                 </p>
-                <button onclick="openMpesaModal()"
+                <button onclick="scrollToMpesaCheckout()"
                     class="py-3.5 px-6 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm shadow-lg hover:shadow-xl transition flex items-center gap-2 group mb-3">
                     <i data-lucide="smartphone" class="w-5 h-5 text-emerald-300 group-hover:scale-110 transition"></i>
                     <span>Unlock Full Report & Policy Draft (KES {{ report_price_formatted }} via M-Pesa)</span>
@@ -484,6 +486,7 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
                         href="https://wa.me/{{ support_phone_wa }}?text=Hi%20SeraGuard%20Support,%20I%20paid%20via%20M-Pesa%20for%20Audit%20ID%20{{ audit_id }}%20and%20it%20has%20not%20unlocked."
                         target="_blank" class="underline font-bold text-emerald-700">Chat with support on WhatsApp ({{
                         support_phone_formatted }})</a> or email <a href="mailto:support@seraguard.co.ke"
+                        data-email-u="support" data-email-d="seraguard.co.ke"
                         class="underline font-bold text-emerald-700">support@seraguard.co.ke</a>
                 </p>
             </div>
@@ -600,223 +603,323 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
 
         {% else %}
         <!-- LOCKED POLICY DRAFT OVERLAY -->
-        <div class="relative rounded-2xl border border-slate-200 bg-white overflow-hidden p-6 sm:p-8">
-            <div class="space-y-3 blur-locked-text select-none text-xs text-slate-500 font-mono">
-                <p>ODPC-COMPLIANT PRIVACY POLICY</p>
-                <p>Governed under the Kenya Data Protection Act, 2019 and General Regulations 2021</p>
-                <p>1. Introduction and Data Controller Details: We are registered as a Data Controller with the Office
-                    of the Data Protection Commissioner...</p>
-                <p>2. Principles of Data Protection (Section 25): All personal data collected is processed strictly
-                    pursuant to statutory principles...</p>
-                <p>3. Direct Marketing & Commercial Use (Section 37): We shall never use your personal data for
-                    marketing without explicit affirmative opt-in consent...</p>
-                <p>4. Retention Schedules (Section 39): Financial records retained for 7 years pursuant to tax
-                    legislation; customer cookies purged after 90 days...</p>
-                <p>5. Cross-Border Transfers (Section 48): Transfers outside Kenya are secured by appropriate safeguards
-                    and binding contractual agreements compliant with Section 48 and Part VII (Regulations 40–48)...</p>
-                <p>6. 72-Hour Breach Notification (Section 43): Notification to ODPC within seventy-two hours in the
-                    event of high-risk security compromises...</p>
-                <p>7. Protection of Children's Data (Section 33): Verified parental consent required for minors under 18
-                    years...</p>
-                <p>8. Complaints to the Data Commissioner (Section 56): Contact complaints@odpc.go.ke...</p>
+        <div class="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
+            <!-- Visible Personalized Clause 1 Preview (Unblurred so buyer sees their organization name) -->
+            <div id="personalized-policy-teaser" class="p-6 sm:p-8 pb-5 border-b border-slate-100 bg-slate-50/50">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <span class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-100/80 border border-emerald-200 px-2.5 py-1 rounded-full">
+                        <i data-lucide="sparkles" class="w-3 h-3 text-emerald-700"></i>
+                        TAILORED PREVIEW FOR {{ entity_label }}
+                    </span>
+                    <span class="text-[11px] font-medium text-slate-400">Section 1 of 11 visible</span>
+                </div>
+                <h3 class="text-base sm:text-lg font-extrabold text-slate-900">
+                    ODPC-COMPLIANT PRIVACY POLICY &mdash; {{ entity_label }}
+                </h3>
+                <p class="text-xs text-slate-500 mt-0.5 mb-4">
+                    Prepared for <strong class="text-slate-700">{{ entity_label }}</strong> &bull; Governed under the
+                    Kenya Data Protection Act, 2019 &amp; Data Protection (General) Regulations, 2021
+                </p>
+                <div class="p-4 rounded-xl bg-white border border-slate-200/80 text-xs sm:text-sm text-slate-700 leading-relaxed">
+                    <p class="font-bold text-slate-900 mb-1">1. Introduction and Data Controller Identity</p>
+                    <p>
+                        <strong>{{ entity_label }}</strong> (&ldquo;the Organization&rdquo;) is committed to safeguarding
+                        the privacy and personal data of our customers, clients, and website visitors in strict
+                        accordance with Article 31(c)&ndash;(d) of the Constitution of Kenya, 2010, the Kenya Data
+                        Protection Act, 2019 (Cap. 411C), and the Data Protection (General) Regulations, 2021&hellip;
+                    </p>
+                </div>
             </div>
 
-            <div class="absolute inset-0 frosted-overlay flex flex-col items-center justify-center p-6 text-center">
-                <div
-                    class="w-16 h-16 rounded-2xl bg-emerald-700 text-white flex items-center justify-center mb-4 shadow-lg">
-                    <i data-lucide="file-badge" class="w-8 h-8"></i>
+            <!-- Blurred Clauses 2-11 + Unlock Overlay -->
+            <div class="relative p-6 sm:p-8">
+                <div class="space-y-3 blur-locked-text select-none text-xs text-slate-500 font-mono">
+                    <p>2. Principles of Data Protection (Section 25): All personal data collected by {{ entity_label }}
+                        is processed strictly pursuant to statutory principles...</p>
+                    <p>3. Direct Marketing &amp; Commercial Use (Section 37): We shall never use your personal data for
+                        marketing without explicit affirmative opt-in consent...</p>
+                    <p>4. Retention Schedules (Section 39 &amp; Reg 19): Financial records retained for 7 years pursuant
+                        to the Tax Procedures Act, 2015; customer cookies purged after 90 days...</p>
+                    <p>5. Cross-Border Transfers (Section 48 &amp; Part VII Regs 40&ndash;48): Transfers outside Kenya
+                        are secured by appropriate safeguards and binding contractual clauses...</p>
+                    <p>6. 72-Hour Breach Notification (Section 43): Notification to ODPC within seventy-two hours in the
+                        event of high-risk security compromises...</p>
+                    <p>7. Protection of Children's Data (Section 33): Verified parental consent required for minors
+                        under 18 years...</p>
+                    <p>8. Complaints to the Data Commissioner (Section 56): Contact <a
+                            href="mailto:complaints@odpc.go.ke" data-email-u="complaints" data-email-d="odpc.go.ke"
+                            class="underline">complaints@odpc.go.ke</a>...</p>
                 </div>
-                <h3 class="text-xl font-extrabold text-slate-900 mb-2">Complete Replacement Privacy Policy Locked</h3>
-                <p class="text-xs sm:text-sm text-slate-600 max-w-lg mb-4 leading-relaxed">
-                    Instantly replace your non-compliant policy with an ODPC-aligned compliance draft tailored
-                    specifically for your business operations.
-                    Includes DPO appointment clauses (where mandatory under Section 24), ODPC complaint channels,
-                    statutory retention schedules, and direct
-                    marketing safeguards.
+
+                <div class="absolute inset-0 frosted-overlay flex flex-col items-center justify-center p-6 text-center">
+                    <div
+                        class="w-14 h-14 rounded-2xl bg-emerald-700 text-white flex items-center justify-center mb-3 shadow-lg">
+                        <i data-lucide="file-badge" class="w-7 h-7"></i>
+                    </div>
+                    <h3 class="text-lg sm:text-xl font-extrabold text-slate-900 mb-2">
+                        Unlock {{ entity_label }}'s Complete Replacement Privacy Policy
+                    </h3>
+                    <p class="text-xs sm:text-sm text-slate-600 max-w-lg mb-4 leading-relaxed">
+                        Instantly unlock all 11 ODPC-aligned sections tailored for <strong>{{ entity_label }}</strong>,
+                        including statutory retention schedules, cross-border safeguards, 72-hour breach reporting, and
+                        printable PDF &amp; text exports.
+                    </p>
+                    <button onclick="scrollToMpesaCheckout()"
+                        class="py-3.5 px-7 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm shadow-xl hover:shadow-2xl transition flex items-center gap-2 group mb-3">
+                        <i data-lucide="lock-open" class="w-5 h-5 text-emerald-300 group-hover:rotate-12 transition"></i>
+                        <span>Unlock Policy Draft &amp; Full Report (KES {{ report_price_formatted }} via M-Pesa)</span>
+                    </button>
+                    <p class="text-[11px] text-slate-500">
+                        Paid via M-Pesa and report didn't unlock? <a
+                            href="https://wa.me/{{ support_phone_wa }}?text=Hi%20SeraGuard%20Support,%20I%20paid%20via%20M-Pesa%20for%20Audit%20ID%20{{ audit_id }}%20and%20it%20has%20not%20unlocked."
+                            target="_blank" class="underline font-bold text-emerald-700">Chat with support on WhatsApp ({{
+                            support_phone_formatted }})</a> or email <a href="mailto:support@seraguard.co.ke"
+                            data-email-u="support" data-email-d="seraguard.co.ke"
+                            class="underline font-bold text-emerald-700">support@seraguard.co.ke</a>
+                    </p>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+        {% endif %}
+    </div>
+
+    {% if show_paywall %}
+    <!-- Inline Lipa Na M-Pesa Checkout Card (Direct Scroll Target) -->
+    <section id="mpesa-checkout-card" class="scroll-mt-24 max-w-xl mx-auto mb-8">
+        <div class="bg-white rounded-3xl shadow-xl overflow-hidden border border-slate-200">
+
+            <!-- Checkout Green Header -->
+            <div class="bg-gradient-to-r from-emerald-600 to-green-700 p-6 text-white text-center">
+                <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-white/15 mb-2">
+                    <i data-lucide="smartphone" class="w-6 h-6 text-white"></i>
+                </div>
+                <h3 class="text-xl font-extrabold">Lipa Na M-Pesa Online</h3>
+                <p class="text-xs text-emerald-100 mt-1">
+                    Unlock Full ODPC Audit Report &amp; Compliant Policy for <strong>{{ entity_label }}</strong>
                 </p>
-                <button onclick="openMpesaModal()"
-                    class="py-4 px-8 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm shadow-xl hover:shadow-2xl transition flex items-center gap-2 group mb-3">
-                    <i data-lucide="lock-open" class="w-5 h-5 text-emerald-300 group-hover:rotate-12 transition"></i>
-                    <span>Unlock Policy Draft & Full Report (KES {{ report_price_formatted }} via M-Pesa)</span>
-                </button>
-                <p class="text-[11px] text-slate-500">
-                    Paid via M-Pesa and report didn't unlock? <a
+            </div>
+
+            <div class="p-6 sm:p-7">
+                <!-- Price Summary -->
+                <div class="flex items-center justify-between p-4 rounded-xl bg-slate-50 border border-slate-200 mb-5">
+                    <div>
+                        <span class="text-xs text-slate-500 font-medium block">Total Payable</span>
+                        <span class="text-xs font-semibold text-slate-700">One-time Compliance Fee &bull; Instant Unlock</span>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-2xl font-black text-slate-900">KES {{ report_price_formatted }}</span>
+                    </div>
+                </div>
+
+                <!-- Initial Form View -->
+                <div id="mpesa-form-view">
+                    <div class="mb-4">
+                        <label for="phone_input"
+                            class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                            Safaricom Phone Number
+                        </label>
+                        <div class="relative">
+                            <div
+                                class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                                <span class="text-xs font-bold text-slate-500">+254</span>
+                            </div>
+                            <input type="tel" id="phone_input" placeholder="712345678"
+                                class="block w-full pl-14 pr-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 text-sm font-medium">
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-1.5">Enter Safaricom number (e.g. 0712345678 or 712345678).
+                            You will receive an instant PIN prompt on your phone.</p>
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="customer_email_input"
+                            class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                            Email Address (For Receipt &amp; PDF Policy)
+                        </label>
+                        <div class="relative">
+                            <div
+                                class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                                <i data-lucide="mail" class="w-4 h-4"></i>
+                            </div>
+                            <input type="email" id="customer_email_input" name="customer_email" required
+                                placeholder="you@company.co.ke"
+                                class="block w-full pl-10 pr-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 text-sm font-medium">
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-1.5">We'll immediately email your M-Pesa receipt and unlocked
+                            ODPC-compliant Privacy Policy PDF here.</p>
+                    </div>
+
+                    <!-- Clickwrap Agreement Checkbox -->
+                    <div class="mb-4 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                        <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                            <input type="checkbox" id="terms_checkbox" onchange="toggleTermsAgreement()"
+                                class="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer flex-shrink-0">
+                            <span class="text-xs text-slate-700 leading-snug">
+                                I agree to the <a href="/terms" target="_blank"
+                                    class="underline font-semibold text-emerald-700 hover:text-emerald-800">Terms of
+                                    Service</a> and understand SeraGuard is a software compliance tool, not a law firm.
+                            </span>
+                        </label>
+                    </div>
+
+                    <div id="payment-error-box"
+                        class="hidden p-3 rounded-lg bg-red-50 text-red-700 text-xs mb-4 border border-red-200 flex items-start gap-2">
+                        <i data-lucide="alert-circle" class="w-4 h-4 flex-shrink-0 mt-0.5"></i>
+                        <span id="payment-error-msg"></span>
+                    </div>
+
+                    <button onclick="submitMpesaPush()" id="stk-submit-btn" disabled
+                        class="w-full py-3.5 px-4 rounded-xl bg-slate-300 text-slate-500 cursor-not-allowed font-bold text-sm shadow-sm transition flex items-center justify-center gap-2">
+                        <i data-lucide="send" class="w-4 h-4"></i>
+                        <span>Pay KES {{ report_price_formatted }} via M-Pesa</span>
+                    </button>
+
+                    <!-- Sandbox Instant Simulation Helper (Only rendered in sandbox mode) -->
+                    {% if show_sandbox %}
+                    <div class="mt-4 pt-3 border-t border-slate-100 text-center">
+                        <button type="button" onclick="triggerSimulatedPayment()"
+                            class="text-xs text-slate-500 hover:text-emerald-700 underline font-medium">
+                            Developer Sandbox: Simulate Immediate Unlock
+                        </button>
+                    </div>
+                    {% endif %}
+                </div>
+
+                <!-- Waiting / Polling View: completely hidden & unrendered by default; only injected after valid STK push -->
+                <div id="mpesa-waiting-view" class="hidden text-center py-6" hidden style="display: none;"></div>
+
+                <template id="mpesa-waiting-template">
+                    <div class="relative w-16 h-16 mx-auto mb-4">
+                        <div class="w-16 h-16 rounded-full border-4 border-emerald-200 border-t-emerald-600 animate-spin">
+                        </div>
+                        <div class="absolute inset-0 flex items-center justify-center">
+                            <i data-lucide="smartphone-nfc" class="w-6 h-6 text-emerald-700"></i>
+                        </div>
+                    </div>
+                    <h4 class="font-bold text-slate-900 text-base mb-1">STK Push Sent to Your Phone!</h4>
+                    <p id="stk-push-sent-status" class="text-xs text-slate-600 max-w-xs mx-auto mb-4 leading-relaxed">
+                        Please check your Safaricom phone and enter your <strong>M-Pesa PIN</strong> to complete payment for
+                        <strong>KES {{ report_price_formatted }}</strong>.
+                    </p>
+                    <div
+                        class="inline-flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 px-3 py-1.5 rounded-full border border-emerald-200 font-medium">
+                        <span class="w-2 h-2 rounded-full bg-emerald-600 animate-ping"></span>
+                        <span>Awaiting Safaricom confirmation...</span>
+                    </div>
+                    <div class="mt-4">
+                        <button type="button" onclick="resetMpesaCheckoutView()"
+                            class="text-xs text-slate-500 hover:text-emerald-700 underline font-medium">
+                            Didn't get the prompt? Change number &amp; try again
+                        </button>
+                    </div>
+
+                    {% if show_sandbox %}
+                    <div class="mt-5">
+                        <button type="button" onclick="triggerSimulatedPayment()"
+                            class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg border border-slate-200 font-semibold transition">
+                            Testing in Sandbox? Click to Simulate Instant Confirmation
+                        </button>
+                    </div>
+                    {% endif %}
+                </template>
+
+                <!-- Support Note -->
+                <div class="mt-4 pt-3 border-t border-slate-100 text-center text-[11px] text-slate-500">
+                    Paid via M-Pesa and report didn't unlock? <br>
+                    <a id="modal-wa-support-link"
                         href="https://wa.me/{{ support_phone_wa }}?text=Hi%20SeraGuard%20Support,%20I%20paid%20via%20M-Pesa%20for%20Audit%20ID%20{{ audit_id }}%20and%20it%20has%20not%20unlocked."
-                        target="_blank" class="underline font-bold text-emerald-700">Chat with support on WhatsApp ({{
-                        support_phone_formatted }})</a> or email <a href="mailto:support@seraguard.co.ke"
-                        class="underline font-bold text-emerald-700">support@seraguard.co.ke</a>
-                </p>
+                        target="_blank" class="font-bold text-emerald-700 hover:underline">WhatsApp Support ({{
+                        support_phone_formatted }})</a> &bull;
+                    <a href="mailto:support@seraguard.co.ke"
+                        data-email-u="support" data-email-d="seraguard.co.ke"
+                        class="font-bold text-emerald-700 hover:underline">support@seraguard.co.ke</a>
+                </div>
             </div>
         </div>
-        {% endif %}
-        {% endif %}
-    </div>
+    </section>
+    {% endif %}
 
 </div>
+<!--/email_off-->
 
-<!-- Safaricom M-Pesa Unlock Modal -->
-<div id="mpesa-modal"
-    class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div
-        class="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-100 transform transition-all">
-
-        <!-- Modal Green Header -->
-        <div class="bg-gradient-to-r from-emerald-600 to-green-700 p-6 text-white text-center relative">
-            <button onclick="closeMpesaModal()"
-                class="absolute top-4 right-4 text-white/80 hover:text-white transition">
-                <i data-lucide="x" class="w-5 h-5"></i>
-            </button>
-            <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-white/10 mb-2">
-                <i data-lucide="smartphone" class="w-6 h-6 text-white"></i>
-            </div>
-            <h3 class="text-xl font-extrabold">Lipa Na M-Pesa Online</h3>
-            <p class="text-xs text-emerald-100 mt-1">Unlock Full ODPC Audit Report & Compliant Policy</p>
+{% if show_paywall %}
+<!-- Sticky Bottom Conversion Bar (mobile-first, auto-hides while checkout card is visible) -->
+<div id="sticky-conversion-bar"
+    class="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-6px_24px_rgba(15,23,42,0.08)] transition-transform duration-300">
+    <div class="max-w-5xl mx-auto px-3 sm:px-6 py-3 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold whitespace-nowrap
+                {% if risk_level == 'High' %}bg-red-100 text-red-800 border border-red-200
+                {% elif risk_level == 'Medium' %}bg-amber-100 text-amber-800 border border-amber-200
+                {% else %}bg-emerald-100 text-emerald-800 border border-emerald-200{% endif %}">
+                <span class="w-2 h-2 rounded-full
+                    {% if risk_level == 'High' %}bg-red-600
+                    {% elif risk_level == 'Medium' %}bg-amber-500
+                    {% else %}bg-emerald-600{% endif %}"></span>
+                {{ risk_level }} Risk: {{ overall_score }}/100
+            </span>
+            <span class="hidden md:inline text-xs text-slate-500 truncate">
+                {{ entity_label }} &bull; {{ all_violations|length }} statutory gaps found
+            </span>
         </div>
-
-        <div class="p-6">
-            <!-- Price Summary -->
-            <div class="flex items-center justify-between p-4 rounded-xl bg-slate-50 border border-slate-200 mb-5">
-                <div>
-                    <span class="text-xs text-slate-500 font-medium block">Total Payable</span>
-                    <span class="text-xs font-semibold text-slate-700">One-time Compliance Fee</span>
-                </div>
-                <div class="text-right">
-                    <span class="text-2xl font-black text-slate-900">KES {{ report_price_formatted }}</span>
-                </div>
-            </div>
-
-            <!-- Initial Form View -->
-            <div id="mpesa-form-view">
-                <div class="mb-4">
-                    <label for="phone_input"
-                        class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                        Safaricom Phone Number
-                    </label>
-                    <div class="relative">
-                        <div
-                            class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                            <span class="text-xs font-bold text-slate-500">+254</span>
-                        </div>
-                        <input type="tel" id="phone_input" placeholder="712345678"
-                            class="block w-full pl-14 pr-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 text-sm font-medium">
-                    </div>
-                    <p class="text-[11px] text-slate-400 mt-1.5">Enter Safaricom number (e.g. 0712345678 or 712345678).
-                        You will receive an instant PIN prompt on your phone.</p>
-                </div>
-
-                <div class="mb-4">
-                    <label for="customer_email_input"
-                        class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                        Email Address (For Receipt &amp; PDF Policy)
-                    </label>
-                    <div class="relative">
-                        <div
-                            class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                            <i data-lucide="mail" class="w-4 h-4"></i>
-                        </div>
-                        <input type="email" id="customer_email_input" name="customer_email" required
-                            placeholder="you@company.co.ke"
-                            class="block w-full pl-10 pr-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 text-sm font-medium">
-                    </div>
-                    <p class="text-[11px] text-slate-400 mt-1.5">We'll immediately email your M-Pesa receipt and unlocked
-                        ODPC-compliant Privacy Policy PDF here.</p>
-                </div>
-
-                <!-- Clickwrap Agreement Checkbox -->
-                <div class="mb-4 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                    <label class="flex items-start gap-2.5 cursor-pointer select-none">
-                        <input type="checkbox" id="terms_checkbox" onchange="toggleTermsAgreement()"
-                            class="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer flex-shrink-0">
-                        <span class="text-xs text-slate-700 leading-snug">
-                            I agree to the <a href="/terms" target="_blank"
-                                class="underline font-semibold text-emerald-700 hover:text-emerald-800">Terms of
-                                Service</a> and understand SeraGuard is a software compliance tool, not a law firm.
-                        </span>
-                    </label>
-                </div>
-
-                <div id="payment-error-box"
-                    class="hidden p-3 rounded-lg bg-red-50 text-red-700 text-xs mb-4 border border-red-200 flex items-start gap-2">
-                    <i data-lucide="alert-circle" class="w-4 h-4 flex-shrink-0 mt-0.5"></i>
-                    <span id="payment-error-msg"></span>
-                </div>
-
-                <button onclick="submitMpesaPush()" id="stk-submit-btn" disabled
-                    class="w-full py-3.5 px-4 rounded-xl bg-slate-300 text-slate-500 cursor-not-allowed font-bold text-sm shadow-sm transition flex items-center justify-center gap-2">
-                    <i data-lucide="send" class="w-4 h-4"></i>
-                    <span>Pay KES {{ report_price_formatted }} via M-Pesa</span>
-                </button>
-
-                <!-- Sandbox Instant Simulation Helper (Only rendered in sandbox mode) -->
-                {% if show_sandbox %}
-                <div class="mt-4 pt-3 border-t border-slate-100 text-center">
-                    <button type="button" onclick="triggerSimulatedPayment()"
-                        class="text-xs text-slate-500 hover:text-emerald-700 underline font-medium">
-                        Developer Sandbox: Simulate Immediate Unlock
-                    </button>
-                </div>
-                {% endif %}
-            </div>
-
-            <!-- Waiting / Polling View -->
-            <div id="mpesa-waiting-view" class="hidden text-center py-6">
-                <div class="relative w-16 h-16 mx-auto mb-4">
-                    <div class="w-16 h-16 rounded-full border-4 border-emerald-200 border-t-emerald-600 animate-spin">
-                    </div>
-                    <div class="absolute inset-0 flex items-center justify-center">
-                        <i data-lucide="smartphone-nfc" class="w-6 h-6 text-emerald-700"></i>
-                    </div>
-                </div>
-                <h4 class="font-bold text-slate-900 text-base mb-1">STK Push Sent to Your Phone!</h4>
-                <p id="stk-push-sent-status" class="text-xs text-slate-600 max-w-xs mx-auto mb-4 leading-relaxed">
-                    Please check your Safaricom phone and enter your <strong>M-Pesa PIN</strong> to complete payment for
-                    <strong>KES {{ report_price_formatted }}</strong>.
-                </p>
-                <div
-                    class="inline-flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 px-3 py-1.5 rounded-full border border-emerald-200 font-medium">
-                    <span class="w-2 h-2 rounded-full bg-emerald-600 animate-ping"></span>
-                    <span>Awaiting Safaricom confirmation...</span>
-                </div>
-
-                {% if show_sandbox %}
-                <div class="mt-6">
-                    <button type="button" onclick="triggerSimulatedPayment()"
-                        class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg border border-slate-200 font-semibold transition">
-                        Testing in Sandbox? Click to Simulate Instant Confirmation
-                    </button>
-                </div>
-                {% endif %}
-            </div>
-
-            <!-- Support Note in Modal -->
-            <div class="mt-4 pt-3 border-t border-slate-100 text-center text-[11px] text-slate-500">
-                Paid via M-Pesa and report didn't unlock? <br>
-                <a id="modal-wa-support-link"
-                    href="https://wa.me/{{ support_phone_wa }}?text=Hi%20SeraGuard%20Support,%20I%20paid%20via%20M-Pesa%20for%20Audit%20ID%20{{ audit_id }}%20and%20it%20has%20not%20unlocked."
-                    target="_blank" class="font-bold text-emerald-700 hover:underline">WhatsApp Support ({{
-                    support_phone_formatted }})</a> &bull;
-                <a href="mailto:support@seraguard.co.ke"
-                    class="font-bold text-emerald-700 hover:underline">support@seraguard.co.ke</a>
-            </div>
-
-        </div>
+        <button type="button" onclick="scrollToMpesaCheckout()"
+            class="flex-shrink-0 py-2.5 px-4 sm:px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-md hover:shadow-lg transition flex items-center gap-1.5">
+            <i data-lucide="lock-open" class="w-4 h-4 text-emerald-200 hidden sm:inline"></i>
+            <span>Unlock Full Report &amp; Policy &mdash; KES {{ report_price_formatted }}</span>
+        </button>
     </div>
 </div>
+{% endif %}
 
 <script>
     const AUDIT_ID = "{{ audit_id }}";
     let pollInterval = null;
 
-    function openMpesaModal() {
-        document.getElementById("mpesa-modal").classList.remove("hidden");
+    function scrollToMpesaCheckout() {
+        const card = document.getElementById("mpesa-checkout-card");
+        if (!card) return;
+        card.scrollIntoView({ behavior: "smooth", block: "center" });
+        setTimeout(() => {
+            const phoneInput = document.getElementById("phone_input");
+            const formView = document.getElementById("mpesa-form-view");
+            if (phoneInput && formView && !formView.classList.contains("hidden")) {
+                phoneInput.focus({ preventScroll: true });
+            }
+        }, 450);
     }
 
-    function closeMpesaModal() {
-        document.getElementById("mpesa-modal").classList.add("hidden");
+    // Backwards-compatible alias
+    function openMpesaModal() {
+        scrollToMpesaCheckout();
+    }
+
+    function resetMpesaCheckoutView() {
         if (pollInterval) {
             clearInterval(pollInterval);
             pollInterval = null;
         }
+        const waitingView = document.getElementById("mpesa-waiting-view");
+        const formView = document.getElementById("mpesa-form-view");
+        if (waitingView) {
+            waitingView.innerHTML = "";
+            waitingView.classList.add("hidden");
+            waitingView.hidden = true;
+            waitingView.style.display = "none";
+        }
+        if (formView) formView.classList.remove("hidden");
+        const submitBtn = document.getElementById("stk-submit-btn");
+        if (submitBtn) {
+            submitBtn.innerHTML = `<i data-lucide="send" class="w-4 h-4"></i><span>Pay KES {{ report_price_formatted }} via M-Pesa</span>`;
+            toggleTermsAgreement();
+            if (window.lucide) lucide.createIcons();
+        }
+    }
+
+    function isValidSafaricomPhone(rawPhone) {
+        let clean = String(rawPhone || "").replace(/[\s\-\+\(\)]/g, "");
+        if (clean.startsWith("0")) clean = "254" + clean.slice(1);
+        else if (clean.startsWith("7") || clean.startsWith("1")) clean = "254" + clean;
+        return /^254[71]\d{8}$/.test(clean);
     }
 
     function toggleTermsAgreement() {
@@ -851,8 +954,8 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
             return;
         }
 
-        if (!phone) {
-            errMsg.innerText = "Please enter your Safaricom phone number.";
+        if (!phone || !isValidSafaricomPhone(phone)) {
+            errMsg.innerText = "Please enter a valid Safaricom phone number (e.g. 0712345678 or 254712345678).";
             errBox.classList.remove("hidden");
             return;
         }
@@ -879,9 +982,18 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
             const data = await resp.json();
 
             if (data.success) {
-                // Switch to waiting state
+                // Render and show waiting state ONLY after valid Safaricom STK push succeeds
                 document.getElementById("mpesa-form-view").classList.add("hidden");
-                document.getElementById("mpesa-waiting-view").classList.remove("hidden");
+                const waitingView = document.getElementById("mpesa-waiting-view");
+                const waitingTpl = document.getElementById("mpesa-waiting-template");
+                if (waitingView && waitingTpl) {
+                    waitingView.innerHTML = "";
+                    waitingView.appendChild(waitingTpl.content.cloneNode(true));
+                    waitingView.classList.remove("hidden");
+                    waitingView.hidden = false;
+                    waitingView.style.display = "block";
+                    if (window.lucide) lucide.createIcons();
+                }
 
                 // Start polling report status every 2 seconds
                 startStatusPolling();
@@ -961,5 +1073,23 @@ defined and full_report else report.target_url_or_name) }} ({{ risk_level }} Ris
             alert("Could not copy: " + err);
         });
     }
+
+    // Auto-hide sticky conversion bar while the M-Pesa checkout card is visible in viewport
+    document.addEventListener("DOMContentLoaded", () => {
+        const stickyBar = document.getElementById("sticky-conversion-bar");
+        const checkoutCard = document.getElementById("mpesa-checkout-card");
+        if (stickyBar && checkoutCard && "IntersectionObserver" in window) {
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach((entry) => {
+                    if (entry.isIntersecting) {
+                        stickyBar.classList.add("translate-y-full", "pointer-events-none");
+                    } else {
+                        stickyBar.classList.remove("translate-y-full", "pointer-events-none");
+                    }
+                });
+            }, { threshold: 0.25 });
+            observer.observe(checkoutCard);
+        }
+    });
 </script>
 {% endblock %}
