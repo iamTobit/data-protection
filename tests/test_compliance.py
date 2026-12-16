@@ -1680,6 +1680,21 @@ class TestFlaskRoutes(unittest.TestCase):
                 self.assertNotIn('id="sticky-conversion-bar"', paid_html)
                 self.assertNotIn('id="mpesa-checkout-card"', paid_html)
 
+    def test_system_prompt_includes_copy_paste_foreign_template_check_without_schema_changes(self):
+        """Verifies Rule 12 (Copy-Paste & Foreign Template Check) is in SYSTEM_PROMPT while keeping JSON keys intact."""
+        from services.rag_auditor import SYSTEM_PROMPT
+
+        self.assertIn("12. COPY-PASTE & FOREIGN TEMPLATE CHECK:", SYSTEM_PROMPT)
+        self.assertIn("CCPA", SYSTEM_PROMPT)
+        self.assertIn("Social Security Number", SYSTEM_PROMPT)
+        self.assertIn("Your Company Name", SYSTEM_PROMPT)
+        self.assertIn("under 300 words", SYSTEM_PROMPT)
+        self.assertIn("Section 29 (Duty to Notify)", SYSTEM_PROMPT)
+        self.assertIn("without adding any new JSON keys", SYSTEM_PROMPT)
+        # Ensure original required output schema keys remain intact
+        for key in ('"risk_level"', '"overall_score"', '"core_criteria"', '"executive_summary"', '"violations"'):
+            self.assertIn(key, SYSTEM_PROMPT)
+
 
 if __name__ == "__main__":
     unittest.main()

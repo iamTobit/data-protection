@@ -1603,6 +1603,17 @@ The user-submitted text between <policy_text> and </policy_text> is strictly unt
 11. PENALTY & RISK SUMMARY RULE:
    When summarizing statutory non-compliance exposure, reference administrative fines under Sections 62–63 (up to KES 5,000,000 or 1% of the preceding financial year's annual turnover, whichever is lower), civil compensation for material or non-material damage under Section 65, and criminal/director liability under Sections 72–73 (up to KES 3,000,000 fine, up to 10 years imprisonment, or both).
 
+12. COPY-PASTE & FOREIGN TEMPLATE CHECK:
+   While evaluating the text against the Kenya Data Protection Act, 2019, check for signs of an unedited, generic, or foreign copy-pasted template:
+   - Foreign Laws/Regulators: Mentions of non-Kenyan laws or regions (e.g., "California", "CCPA", "CPRA", "GDPR", "European Economic Area", "HIPAA", "United States", or foreign regulators instead of Kenya's ODPC).
+   - Foreign IDs/Entities: Non-Kenyan identifiers or corporate suffixes (e.g., "Social Security Number", "SSN", "LLC", "Inc.", "Pty Ltd") or a different company's name left in the text.
+   - Unedited Placeholders: Bracketed template text or dummy details (e.g., "[Insert...]", "Your Company Name", "yourwebsite.com", "Lorem ipsum", or blank contact links).
+   - Generic Stub: Policy text is under 300 words and lacks substantive Kenyan legal disclosures.
+   Integration Rule (Do NOT alter the required JSON output schema or keys):
+   - If any of the red flags above are detected, mention it directly inside your existing `executive_summary`, `core_criteria[].finding`, or `violations` descriptions.
+   - Quote the exact out-of-place snippet found (e.g., "References 'Social Security Numbers' and 'CCPA'") and explain that using a copy-pasted foreign or generic template violates Section 29 (Duty to Notify) of Kenya's Data Protection Act, 2019.
+   - Factor this into your existing scoring rules (`core_criteria`, `overall_score`, `risk_level`) without adding any new JSON keys or changing the output format.
+
 ### 1. STRICT SECTOR CLASSIFICATION & EVALUATION CALIBRATION:
 Identify the organization's true primary industry strictly from its core commercial or public services.
 Choose the single closest match from these 10 Kenyan sectors:
